@@ -77,8 +77,23 @@ skills and just ask for a valuation by ticker.
 Every script takes one JSON input file and prints a JSON result. Run them
 from the `scripts/` folder (they import each other):
 
+Pull the filing inputs first with the EDGAR script (SEC fair-access rules
+require a User-Agent with contact info):
+
 ```bash
 cd scripts
+export SEC_USER_AGENT="Your Name you@example.com"
+python3 sec_pull.py AAPL --out aapl-draft.json
+```
+
+`sec_pull.py` resolves the ticker to a CIK, pulls the standard us-gaap
+tags from EDGAR's XBRL API, computes TTM figures, and emits a draft input
+JSON with a sources report (tag, period, form, accession, filed date per
+figure). Tags a filer stopped reporting are flagged STALE rather than
+silently used, and missing tags are flagged, never estimated. Review the
+draft, fill in price / beta / risk-free rate, then run the model:
+
+```bash
 python3 beta_peers.py peers.json          # peer-median unlevered beta
 python3 dcf_standard.py inputs.json       # standard DCF + reverse DCF
 python3 dcf_hypergrowth.py inputs.json    # two-stage hypergrowth variant
@@ -121,9 +136,8 @@ terminal-value share, implied RONIC, and the reverse-DCF screen verdict
 (`screen.verdict`, with the bound direction when there is no solution).
 `dcf_scenarios.py` takes a spec with bear/base/bull input overrides and
 returns the three values plus the 25/50/25 probability-weighted value.
-Inputs are the hard part, not the arithmetic: follow
-`skills/sec-filing-pull/SKILL.md` for where each number comes from, and
-never take filing figures from memory.
+Inputs are the hard part, not the arithmetic: `sec_pull.py` implements
+`skills/sec-filing-pull/SKILL.md`; never take filing figures from memory.
 
 ## Example
 

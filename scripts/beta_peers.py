@@ -36,9 +36,7 @@ import statistics
 import sys
 import urllib.request
 
-UA = {"User-Agent": "Mozilla/5.0"}
-
-
+UA      = {"User-Agent": "Mozilla/5.0"}
 MIN_OBS = 36  # minimum overlapping monthly returns per peer
 
 
@@ -51,12 +49,12 @@ def monthly_closes(ticker, years=7):
     req = urllib.request.Request(url, headers=UA)
     with urllib.request.urlopen(req, timeout=30) as r:
         data = json.load(r)
-    res = data["chart"]["result"][0]
+    res        = data["chart"]["result"][0]
     timestamps = res.get("timestamp") or []
-    adj = res.get("indicators", {}).get("adjclose", [{}])[0].get("adjclose")
-    series = adj if adj else res["indicators"]["quote"][0]["close"]
-    now = datetime.datetime.now(datetime.timezone.utc)
-    out = {}
+    adj        = res.get("indicators", {}).get("adjclose", [{}])[0].get("adjclose")
+    series     = adj if adj else res["indicators"]["quote"][0]["close"]
+    now        = datetime.datetime.now(datetime.timezone.utc)
+    out        = {}
     for ts, px in zip(timestamps, series):
         if px is None:
             continue
@@ -73,8 +71,8 @@ def aligned_returns(asset_map, market_map, months):
     common = sorted(set(asset_map) & set(market_map))
     # Keep months+1 closes so the return count is `months` when available.
     common = common[-(months + 1):]
-    a = [asset_map[ts] for ts in common]
-    m = [market_map[ts] for ts in common]
+    a      = [asset_map[ts] for ts in common]
+    m      = [market_map[ts] for ts in common]
     a_rets = [a[i] / a[i - 1] - 1 for i in range(1, len(a)) if a[i - 1]]
     m_rets = [m[i] / m[i - 1] - 1 for i in range(1, len(m)) if m[i - 1]]
     return a_rets, m_rets
@@ -90,10 +88,10 @@ def ols_beta(asset, market):
 
 
 def run(inp):
-    months = int(inp.get("months", 60))
+    months  = int(inp.get("months", 60))
     spy_map = monthly_closes("SPY")
     peers_out, unlevered = [], []
-    notes = []
+    notes   = []
     for p in inp["peers"]:
         t = p["ticker"]
         try:
@@ -127,20 +125,20 @@ def run(inp):
     if "target_de" in inp:
         de_t = float(inp["target_de"])
     elif "target_dv" in inp:
-        dv = float(inp["target_dv"])
+        dv   = float(inp["target_dv"])
         de_t = dv / (1 - dv) if dv < 1 else 0.0
     else:
         de_t = 0.0
         notes.append("no target structure given — relevered beta uses D/E = 0; "
                      "use beta_u directly in dcf_standard inputs")
     return {
-        "peers": peers_out,
-        "median_beta_u": round(med_u, 4),
-        "target_de": round(de_t, 4),
+        "peers":          peers_out,
+        "median_beta_u":  round(med_u, 4),
+        "target_de":      round(de_t, 4),
         "relevered_beta": round(med_u * (1 + de_t), 4),
-        "window_months": months,
-        "index_proxy": "SPY",
-        "notes": notes,
+        "window_months":  months,
+        "index_proxy":    "SPY",
+        "notes":          notes,
     }
 
 

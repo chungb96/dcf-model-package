@@ -47,7 +47,8 @@ Prints a JSON result to stdout.
 import json
 import sys
 
-TG = 0.025  # terminal growth, methodology default (input "tg" overrides)
+# terminal growth, methodology default (input "tg" overrides)
+TG                  = 0.025
 METHODOLOGY_VERSION = "1.6.1"
 
 
@@ -56,77 +57,77 @@ def clamp(x, lo, hi):
 
 
 def run(inp):
-    price = inp["price"]
-    shares_m = inp["shares_m"]
-    total_debt = inp["total_debt"]
-    cash = inp["cash"]
-    net_debt = total_debt - cash
-    rev0 = inp["ttm_revenue"]
+    price       = inp["price"]
+    shares_m    = inp["shares_m"]
+    total_debt  = inp["total_debt"]
+    cash        = inp["cash"]
+    net_debt    = total_debt - cash
+    rev0        = inp["ttm_revenue"]
     ebit_margin = inp["ebit_margin"]
-    tax = inp["tax_rate"]
+    tax         = inp["tax_rate"]
     da_pct, capex_pct, nwc_pct = inp["da_pct"], inp["capex_pct"], inp["nwc_pct"]
-    rf = inp["rf"]
-    erp = inp.get("erp", 0.045)
-    notes = []
+    rf          = inp["rf"]
+    erp         = inp.get("erp", 0.045)
+    notes       = []
 
     tg = float(inp.get("tg", TG))
     if tg != TG:
         notes.append(f"terminal growth {tg:.2%} differs from methodology "
                      f"default {TG:.2%} — stated scenario stress")
-    preferred_stock = float(inp.get("preferred_stock", 0.0))
+    preferred_stock   = float(inp.get("preferred_stock", 0.0))
     minority_interest = float(inp.get("minority_interest", 0.0))
-    tv_method = inp.get("tv_method", "kvd")
-    midyear = inp.get("midyear", True)
+    tv_method         = inp.get("tv_method", "kvd")
+    midyear           = inp.get("midyear", True)
     if tv_method not in ("kvd", "gordon"):
         raise ValueError("tv_method must be 'kvd' or 'gordon'")
 
     # 2.2 revenue fade: g1 bounded [-5%, +15%], linear fade to 2.5%
-    g1 = clamp(rev0 / inp["ttm_revenue_prior"] - 1, -0.05, 0.15)
+    g1      = clamp(rev0 / inp["ttm_revenue_prior"] - 1, -0.05, 0.15)
     g_rates = [g1 + t * (tg - g1) / 4 for t in range(5)]
 
     # 2.3 FCFF build (track revenue and NOPAT paths for diagnostics)
     rev, fcffs, nopats = rev0, [], []
     for gt in g_rates:
         rev_prev, rev = rev, rev * (1 + gt)
-        ebit = rev * ebit_margin
+        ebit  = rev * ebit_margin
         nopat = ebit * (1 - tax)
-        dnwc = nwc_pct * (rev - rev_prev)
+        dnwc  = nwc_pct * (rev - rev_prev)
         nopats.append(nopat)
         fcffs.append(nopat + da_pct * rev - capex_pct * rev - dnwc)
-    rev5 = rev
+    rev5   = rev
     nopat6 = rev5 * (1 + tg) * ebit_margin * (1 - tax)
 
     # 2.4 WACC, bounded [wacc_floor (input, default 6%), 15%]
     market_cap = price * shares_m
     # --- beta: industry unlevered beta, relevered, beats company beta
     if "target_dv" in inp:
-        w_d = float(inp["target_dv"])
-        w_e = 1.0 - w_d
-        de_for_beta = w_d / w_e if w_e > 0 else 0.0
+        w_d            = float(inp["target_dv"])
+        w_e            = 1.0 - w_d
+        de_for_beta    = w_d / w_e if w_e > 0 else 0.0
         weights_source = "target capital structure (input)"
     else:
-        V0 = market_cap + total_debt
-        w_d = total_debt / V0 if V0 else 0.0
-        w_e = market_cap / V0 if V0 else 1.0
-        de_for_beta = total_debt / market_cap if market_cap else 0.0
+        V0             = market_cap + total_debt
+        w_d            = total_debt / V0 if V0 else 0.0
+        w_e            = market_cap / V0 if V0 else 1.0
+        de_for_beta    = total_debt / market_cap if market_cap else 0.0
         weights_source = "current market cap / book debt (market-value weights)"
     if "beta_u" in inp:
-        beta = float(inp["beta_u"]) * (1 + de_for_beta)
+        beta        = float(inp["beta_u"]) * (1 + de_for_beta)
         beta_source = (f"industry median unlevered beta {inp['beta_u']}, "
                        f"relevered at D/E {de_for_beta:.3f}")
         notes.append(f"beta: {beta_source} -> {beta:.4f}")
     elif "beta" in inp:
-        beta = inp["beta"]
+        beta        = inp["beta"]
         beta_source = "company beta (input)"
     else:
-        beta = 1.0
+        beta        = 1.0
         beta_source = "fallback"
         notes.append("beta unavailable — fell back to 1.00")
     coe = rf + beta * erp
 
     # --- cost of debt (P9: market yield when debt is material)
     if total_debt < 0.01 * market_cap:
-        cod = rf + 0.015
+        cod        = rf + 0.015
         cod_source = "Rf+1.5% (debt <1% of market cap)"
         notes.append("debt <1% of market cap — CoD set to Rf+1.5%")
     else:
@@ -134,20 +135,21 @@ def run(inp):
             avg_debt = inp["avg_total_debt"]
         else:
             avg_debt = total_debt
-            notes.append("avg_total_debt not given — CoD uses end-of-period total debt")
-        cod = inp["ttm_interest"] / avg_debt if avg_debt else rf + 0.015
+            notes.append("avg_total_debt not given — CoD uses "
+                         "end-of-period total debt")
+        cod        = inp["ttm_interest"] / avg_debt if avg_debt else rf + 0.015
         cod_source = "TTM interest / average total debt"
         if "cod_market" in inp:
             if total_debt >= 0.10 * (market_cap + total_debt):
-                cod = float(inp["cod_market"])
+                cod        = float(inp["cod_market"])
                 cod_source = "market yield (input; debt material >=10% of EV proxy)"
                 notes.append(f"CoD: market yield {cod:.2%} used (debt material)")
             else:
                 notes.append("cod_market given but debt <10% of EV proxy — "
                              "house interest/average-debt proxy retained")
-    wacc_raw = w_e * coe + w_d * cod * (1 - tax)
+    wacc_raw   = w_e * coe + w_d * cod * (1 - tax)
     wacc_floor = float(inp.get("wacc_floor", 0.06))
-    wacc = clamp(wacc_raw, wacc_floor, 0.15)
+    wacc       = clamp(wacc_raw, wacc_floor, 0.15)
     if wacc != wacc_raw:
         notes.append(f"WACC {wacc_raw:.2%} hit guardrail, clamped to {wacc:.2%}")
     if wacc <= tg:
@@ -156,7 +158,7 @@ def run(inp):
 
     # 2.5 terminal value (P3: key value driver formula; P1: implied RONIC)
     fcff6_gordon = fcffs[-1] * (1 + tg)
-    ir_implied = 1 - fcff6_gordon / nopat6 if nopat6 else None
+    ir_implied   = 1 - fcff6_gordon / nopat6 if nopat6 else None
     if ir_implied is not None and ir_implied > 0.01:
         implied_ronic = tg / ir_implied
     else:
@@ -172,20 +174,20 @@ def run(inp):
     # Normalized base NOPAT uses the gated ebit_margin, which may be the
     # 3-year average rather than the TTM margin — label it as such, not
     # "TTM ROIC".
-    normalized_nopat = rev0 * ebit_margin * (1 - tax)
+    normalized_nopat     = rev0 * ebit_margin * (1 - tax)
     normalized_base_roic = (normalized_nopat / float(inp["invested_capital"])
                             if inp.get("invested_capital") else None)
     if "ronic" in inp:
-        ronic = float(inp["ronic"])
+        ronic        = float(inp["ronic"])
         ronic_source = "input"
     elif normalized_base_roic is not None:
-        ronic = (normalized_base_roic + wacc) / 2
+        ronic        = (normalized_base_roic + wacc) / 2
         ronic_source = "default: halfway fade, normalized base ROIC -> WACC"
         notes.append(f"ronic not given — defaulted to {ronic:.2%} (halfway "
                      f"fade from normalized base ROIC {normalized_base_roic:.2%} "
                      f"(gated margin) to WACC)")
     elif implied_ronic is not None:
-        ronic = implied_ronic
+        ronic        = implied_ronic
         ronic_source = ("default: Gordon-implied RONIC (KVD == Gordon at "
                         "this RONIC; no fade applied)")
         notes.append(f"ronic not given — set to the Gordon-implied "
@@ -193,7 +195,7 @@ def run(inp):
                      "Gordon form until a RONIC is stated (supply ronic "
                      "or invested_capital to apply a fade)")
     else:
-        ronic = wacc + 0.05
+        ronic        = wacc + 0.05
         ronic_source = "default: WACC + 5pp (implied RONIC unavailable)"
         notes.append(f"ronic not given — defaulted to WACC + 5pp = {ronic:.2%}")
     if ronic <= tg:
@@ -210,7 +212,7 @@ def run(inp):
     kvd_inapplicable = (tv_method == "kvd" and "ronic" not in inp
                         and normalized_base_roic is None and implied_ronic is None)
     if kvd_inapplicable:
-        tv = fcff6_gordon / (wacc - tg)
+        tv             = fcff6_gordon / (wacc - tg)
         tv_method_used = "gordon (KVD inapplicable: non-positive implied reinvestment)"
         notes.append("LOAD-BEARING: terminal-year net investment is "
                      "non-positive in the model build (FCFF >= NOPAT), so "
@@ -218,23 +220,23 @@ def run(inp):
                      "default RONIC — Gordon terminal value retained for "
                      "this run; supply ronic explicitly to force KVD")
     elif tv_method == "kvd":
-        tv = nopat6 * (1 - tg / ronic) / (wacc - tg)
+        tv             = nopat6 * (1 - tg / ronic) / (wacc - tg)
         tv_method_used = "kvd"
     else:
-        tv = fcff6_gordon / (wacc - tg)
+        tv             = fcff6_gordon / (wacc - tg)
         tv_method_used = "gordon"
         notes.append("terminal value: Gordon form (Gordon-TV reproduction)")
 
-    pv_fcff = sum(f / (1 + wacc) ** (t + 1) for t, f in enumerate(fcffs))
-    pv_tv = tv / (1 + wacc) ** 5
+    pv_fcff  = sum(f / (1 + wacc) ** (t + 1) for t, f in enumerate(fcffs))
+    pv_tv    = tv / (1 + wacc) ** 5
     ev_nomid = pv_fcff + pv_tv
     tv_share = pv_tv / ev_nomid if ev_nomid else None
     if tv_share is not None and tv_share > 0.75:
         notes.append(f"continuing value is {tv_share:.0%} of EV (>75% — Ch. 9 flag)")
     # P6: mid-year discounting adjustment
-    ev = ev_nomid * (1 + wacc) ** 0.5 if midyear else ev_nomid
-    eq = ev - total_debt + cash - preferred_stock - minority_interest
-    fv = eq / shares_m
+    ev     = ev_nomid * (1 + wacc) ** 0.5 if midyear else ev_nomid
+    eq     = ev - total_debt + cash - preferred_stock - minority_interest
+    fv     = eq / shares_m
     upside = (fv - price) / price
     if fv > 0:
         mos = (fv - price) / fv
@@ -245,29 +247,41 @@ def run(inp):
 
     out = {
         "methodology_version": METHODOLOGY_VERSION,
-        "g1": g1, "g_rates": g_rates, "fcff": fcffs,
-        "wacc": wacc, "wacc_raw": wacc_raw,
-        "cost_of_equity": coe, "cost_of_debt": cod,
-        "cod_source": cod_source,
-        "beta": beta, "beta_source": beta_source,
-        "wacc_weights": {"debt": w_d, "equity": w_e, "source": weights_source},
-        "tv_method": tv_method_used, "ronic": ronic, "ronic_source": ronic_source,
+        "g1":                  g1,
+        "g_rates":             g_rates,
+        "fcff":                fcffs,
+        "wacc":                wacc,
+        "wacc_raw":            wacc_raw,
+        "cost_of_equity":      coe,
+        "cost_of_debt":        cod,
+        "cod_source":          cod_source,
+        "beta":                beta,
+        "beta_source":         beta_source,
+        "wacc_weights":        {"debt":   w_d,
+                                "equity": w_e,
+                                "source": weights_source},
+        "tv_method":           tv_method_used,
+        "ronic":               ronic,
+        "ronic_source":        ronic_source,
         "implied_ronic_gordon": implied_ronic,
-        "terminal_value": tv, "tv_share_of_ev": tv_share,
+        "terminal_value":      tv,
+        "tv_share_of_ev":      tv_share,
         # Exit-multiple cross-check (diagnostic only): TV over terminal-year
         # EBITDA implied by the model's own margin/D&A assumptions.
         "implied_terminal_ev_ebitda": (
             tv / (rev5 * (1 + tg) * (ebit_margin + da_pct))
             if ebit_margin + da_pct > 0 else None),
-        "midyear_adjustment": bool(midyear),
-        "enterprise_value": ev,
-        "terminal_growth": tg,
-        "preferred_stock": preferred_stock,
-        "minority_interest": minority_interest,
+        "midyear_adjustment":  bool(midyear),
+        "enterprise_value":    ev,
+        "terminal_growth":     tg,
+        "preferred_stock":     preferred_stock,
+        "minority_interest":   minority_interest,
         "normalized_base_roic": normalized_base_roic,
-        "net_debt": net_debt, "fair_value": fv,
-        "upside_pct": upside, "margin_of_safety_pct": mos,
-        "notes": notes,
+        "net_debt":            net_debt,
+        "fair_value":          fv,
+        "upside_pct":          upside,
+        "margin_of_safety_pct": mos,
+        "notes":               notes,
     }
 
     # P7: invested capital — ROIC outputs + economic-profit identity check.
@@ -276,7 +290,7 @@ def run(inp):
     # steady state as the terminal value (NOPAT grows at g, reinvestment
     # g/RONIC of NOPAT), so any gap is an input inconsistency, not method.
     if "invested_capital" in inp:
-        ic0 = float(inp["invested_capital"])
+        ic0      = float(inp["invested_capital"])
         ronic_ep = ronic if tv_method_used == "kvd" else implied_ronic
         ics, eps = [ic0], []
         for t in range(5):
@@ -291,21 +305,24 @@ def run(inp):
         else:
             pv_ep = sum(e / (1 + wacc) ** (t + 1) for t, e in enumerate(eps))
             nopat_t, ic_t = nopat6, ics[-1]
-            t = 5
+            t     = 5
             while t < 405:
                 t += 1
                 ep_t = nopat_t - wacc * ic_t
                 pv_ep += ep_t / (1 + wacc) ** t
                 ic_t += nopat_t * tg / ronic_ep
                 nopat_t *= (1 + tg)
-            ev_ep = ic0 + pv_ep
-            out["ep_check_gap_pct"] = (ev_ep - ev_nomid) / ev_nomid if ev_nomid else None
-            if out["ep_check_gap_pct"] is None or abs(out["ep_check_gap_pct"]) > 0.01:
+            ev_ep                   = ic0 + pv_ep
+            out["ep_check_gap_pct"] = ((ev_ep - ev_nomid) / ev_nomid
+                                       if ev_nomid else None)
+            if (out["ep_check_gap_pct"] is None
+                    or abs(out["ep_check_gap_pct"]) > 0.01):
                 notes.append("EP identity check: gap "
                              f"{out['ep_check_gap_pct']} exceeds 1% — invested "
                              "capital is inconsistent with the FCFF build")
 
-    # base-case FCFF CAGR (years 0-5 if fcff_0 given, else years 1-5 of projection)
+    # base-case FCFF CAGR (years 0-5 if fcff_0 given,
+    # else years 1-5 of projection)
     fcff_0 = inp.get("fcff_0")
     if fcff_0:
         ratio = fcffs[-1] / fcff_0
@@ -336,21 +353,23 @@ def run(inp):
     # Deliberately simpler than the headline model (Gordon terminal,
     # end-of-year discounting) so the implied-growth series stays
     # comparable across runs — documented in methodology.md §3.
-    implied = None
+    implied           = None
     no_solution_bound = None
     if fcff_0:
         def val_at(gs):
-            fs = [fcff_0 * (1 + gs) ** (t + 1) for t in range(5)]
+            fs  = [fcff_0 * (1 + gs) ** (t + 1) for t in range(5)]
             tvx = fs[-1] * (1 + tg) / (wacc - tg)
-            evx = sum(f / (1 + wacc) ** (t + 1) for t, f in enumerate(fs)) + tvx / (1 + wacc) ** 5
+            evx = (sum(f / (1 + wacc) ** (t + 1)
+                       for t, f in enumerate(fs))
+                   + tvx / (1 + wacc) ** 5)
             return (evx - total_debt + cash - preferred_stock
                     - minority_interest) / shares_m
 
         lo, hi = -0.10, 0.40
         v_lo, v_hi = val_at(lo), val_at(hi)
         if fcff_0 < 0:
-            # Value falls as growth rises off a negative base; no admissible
-            # growth rate expresses the price (§3.1 automatic fail).
+        # Value falls as growth rises off a negative base; no admissible
+        # growth rate expresses the price (§3.1 automatic fail).
             no_solution_bound = "negative_fcff_0"
             notes.append("reverse DCF: no solution — FCFF_0 is negative, so "
                          "no admissible growth rate reaches the price")
@@ -375,10 +394,11 @@ def run(inp):
             notes.append(f"reverse DCF: no solution above the +40% bound — "
                          f"even +40%/yr values at ${v_hi:,.2f} vs price "
                          f"${price:,.2f}")
-        out["implied_5y_fcff_cagr"] = implied if implied is not None else "outside bisection range"
+        out["implied_5y_fcff_cagr"]      = (implied if implied is not None
+                                            else "outside bisection range")
         out["reverse_no_solution_bound"] = no_solution_bound
     elif fcff_0 is not None:
-        out["implied_5y_fcff_cagr"] = "outside bisection range"
+        out["implied_5y_fcff_cagr"]      = "outside bisection range"
         out["reverse_no_solution_bound"] = "zero_fcff_0"
         notes.append("reverse DCF: no solution — FCFF_0 is zero")
     else:
@@ -391,7 +411,7 @@ def run(inp):
     base_cagr = out.get("base_fcff_cagr_5y")
     if hist_void:
         history_leg = "void"
-        reason = inp.get("hist_anchor_void_reason", "no reason stated")
+        reason      = inp.get("hist_anchor_void_reason", "no reason stated")
         notes.append(f"screen: history anchor voided ({reason}) — verdict "
                      f"rests on the base-path leg")
     elif implied is None or hist_cagr is None:
@@ -416,10 +436,13 @@ def run(inp):
         verdict = "fail"
     else:
         verdict = "indeterminate"
-    out["screen"] = {"verdict": verdict, "history_leg": history_leg,
-                     "base_path_leg": base_leg,
-                     "hist_anchor_void": hist_void,
-                     "no_solution_bound": no_solution_bound}
+    out["screen"] = {
+        "verdict":           verdict,
+        "history_leg":       history_leg,
+        "base_path_leg":     base_leg,
+        "hist_anchor_void":  hist_void,
+        "no_solution_bound": no_solution_bound,
+    }
 
     return out
 

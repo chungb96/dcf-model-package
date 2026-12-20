@@ -40,25 +40,25 @@ METHODOLOGY_VERSION = "1.6.1"
 
 
 def run(inp):
-    price = inp["price"]
-    shares_m = inp["shares_m"]
+    price      = inp["price"]
+    shares_m   = inp["shares_m"]
     total_debt = inp["total_debt"]
-    cash = inp["cash"]
-    net_debt = total_debt - cash
-    g = [float(x) for x in inp["stage1_growth"]]
-    n = len(g)
+    cash       = inp["cash"]
+    net_debt   = total_debt - cash
+    g          = [float(x) for x in inp["stage1_growth"]]
+    n          = len(g)
     if n == 0:
         raise ValueError("stage1_growth must be a non-empty list")
     fcf_0 = inp.get("fcf_0", inp.get("fcff_0"))
     if fcf_0 is None:
         raise ValueError("fcf_0 (or fcff_0) is required for the hypergrowth model")
-    midyear = inp.get("midyear", True)
-    tg = float(inp.get("tg", TG))
-    preferred_stock = float(inp.get("preferred_stock", 0.0))
+    midyear           = inp.get("midyear", True)
+    tg                = float(inp.get("tg", TG))
+    preferred_stock   = float(inp.get("preferred_stock", 0.0))
     minority_interest = float(inp.get("minority_interest", 0.0))
 
     # WACC: reuse dcf_standard's audited computation exactly.
-    std = _std_run(inp)
+    std  = _std_run(inp)
     wacc = std["wacc"]
     if wacc <= tg:
         raise ValueError(f"WACC {wacc:.2%} <= terminal growth {tg:.2%} — "
@@ -71,18 +71,18 @@ def run(inp):
 
     # Stage-1 FCFF projection
     fcffs = []
-    f = float(fcf_0)
+    f     = float(fcf_0)
     for gt in g:
         f = f * (1 + gt)
         fcffs.append(f)
 
     # Terminal value (KVD when NOPAT + RONIC are supplied)
-    nopat_t = inp.get("nopat_terminal")
-    ronic = inp.get("ronic")
+    nopat_t       = inp.get("nopat_terminal")
+    ronic         = inp.get("ronic")
     implied_ronic = None
     if nopat_t:
         fcff_t1 = fcffs[-1] * (1 + tg)
-        ir = 1 - fcff_t1 / float(nopat_t)
+        ir      = 1 - fcff_t1 / float(nopat_t)
         if ir > 0.01:
             implied_ronic = tg / ir
     if nopat_t and ronic:
@@ -91,10 +91,10 @@ def run(inp):
             notes.append(f"RONIC {ronic:.2%} <= terminal growth — floored at "
                          f"{tg + 0.01:.2%} for the KVD formula")
             ronic = tg + 0.01
-        tv = float(nopat_t) * (1 - tg / ronic) / (wacc - tg)
+        tv        = float(nopat_t) * (1 - tg / ronic) / (wacc - tg)
         tv_method = "kvd"
     else:
-        tv = fcffs[-1] * (1 + tg) / (wacc - tg)
+        tv        = fcffs[-1] * (1 + tg) / (wacc - tg)
         tv_method = "gordon"
         if nopat_t and not ronic:
             notes.append("nopat_terminal given without ronic — Gordon TV used; "
@@ -106,7 +106,7 @@ def run(inp):
     def value(fcfs, tvx):
         pv_f = sum(f_ / (1 + wacc) ** (t + 1) for t, f_ in enumerate(fcfs))
         pv_t = tvx / (1 + wacc) ** n
-        ev_ = pv_f + pv_t
+        ev_  = pv_f + pv_t
         if midyear:
             ev_ *= (1 + wacc) ** 0.5
         return ev_, pv_t
@@ -116,8 +116,8 @@ def run(inp):
                                     for t, f_ in enumerate(fcffs))) if tv else None
     if tv_share is not None and tv_share > 0.75:
         notes.append(f"continuing value is {tv_share:.0%} of EV (>75% — Ch. 9 flag)")
-    eq = ev - total_debt + cash - preferred_stock - minority_interest
-    fv = eq / shares_m
+    eq     = ev - total_debt + cash - preferred_stock - minority_interest
+    fv     = eq / shares_m
     upside = (fv - price) / price
     if fv > 0:
         mos = (fv - price) / fv
@@ -127,28 +127,29 @@ def run(inp):
                      "out); margin of safety set to None")
 
     out = {
-        "model": "hypergrowth",
-        "methodology_version": METHODOLOGY_VERSION,
-        "fcf_0": fcf_0,
-        "stage1_growth": g,
-        "fcff": fcffs,
-        "wacc": wacc, "wacc_raw": std.get("wacc_raw"),
-        "cost_of_equity": std["cost_of_equity"],
-        "cost_of_debt": std["cost_of_debt"],
-        "tv_method": tv_method,
+        "model":                "hypergrowth",
+        "methodology_version":  METHODOLOGY_VERSION,
+        "fcf_0":                fcf_0,
+        "stage1_growth":        g,
+        "fcff":                 fcffs,
+        "wacc":                 wacc,
+        "wacc_raw":             std.get("wacc_raw"),
+        "cost_of_equity":       std["cost_of_equity"],
+        "cost_of_debt":         std["cost_of_debt"],
+        "tv_method":            tv_method,
         "implied_ronic_gordon": implied_ronic,
-        "terminal_value": tv,
-        "tv_share_of_ev": tv_share,
-        "midyear_adjustment": bool(midyear),
-        "enterprise_value": ev,
-        "terminal_growth": tg,
-        "preferred_stock": preferred_stock,
-        "minority_interest": minority_interest,
-        "net_debt": net_debt,
-        "fair_value": fv,
-        "upside_pct": upside,
+        "terminal_value":       tv,
+        "tv_share_of_ev":       tv_share,
+        "midyear_adjustment":   bool(midyear),
+        "enterprise_value":     ev,
+        "terminal_growth":      tg,
+        "preferred_stock":      preferred_stock,
+        "minority_interest":    minority_interest,
+        "net_debt":             net_debt,
+        "fair_value":           fv,
+        "upside_pct":           upside,
         "margin_of_safety_pct": mos,
-        "notes": notes,
+        "notes":                notes,
     }
 
     # Reverse DCF: bisect a uniform scalar s applied to every stage-1 rate
@@ -165,26 +166,27 @@ def run(inp):
             # Scale terminal NOPAT with the stage-1 endpoint: holding it
             # fixed would freeze most of EV and distort the scalar.
             scale = fs[-1] / fcffs[-1] if fcffs[-1] > 0 else 1.0
-            tvx = float(nopat_t) * scale * (1 - tg / ronic) / (wacc - tg)
+            tvx   = float(nopat_t) * scale * (1 - tg / ronic) / (wacc - tg)
         else:
             tvx = fs[-1] * (1 + tg) / (wacc - tg)
         evx, _ = value(fs, tvx)
         return (evx - total_debt + cash - preferred_stock
                 - minority_interest) / shares_m
 
-    max_g = max(g)
-    s_max = (1.0 / max_g) if max_g > 0 else 0.0  # implied single-year rate <= 100%
+    max_g             = max(g)
+    # implied single-year rate <= 100%
+    s_max             = (1.0 / max_g) if max_g > 0 else 0.0
     v0, vhi = val_at(0.0), val_at(s_max)
-    scalar = None
+    scalar            = None
     no_solution_bound = None
     if vhi < price:
-        no_solution_bound = "above_upper"
+        no_solution_bound            = "above_upper"
         out["implied_stage1_scalar"] = "no solution"
         out["notes"].append(
             "reverse DCF: no solution above the scaling bound — matching the "
             "market price would require a stage-1 year above +100% growth")
     elif v0 > price:
-        no_solution_bound = "below_lower"
+        no_solution_bound            = "below_lower"
         out["implied_stage1_scalar"] = "no solution"
         out["notes"].append(
             "reverse DCF: no solution below the scaling bound — market price "
@@ -212,7 +214,7 @@ def run(inp):
         verdict = "pass"
     else:
         verdict = "fail"
-    out["screen"] = {"verdict": verdict,
+    out["screen"] = {"verdict":           verdict,
                      "no_solution_bound": no_solution_bound}
 
     return out

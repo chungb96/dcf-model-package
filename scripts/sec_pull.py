@@ -25,26 +25,27 @@ UA = os.environ.get("SEC_USER_AGENT",
                     "dcf-model-package sec_pull (set SEC_USER_AGENT)")
 
 FLOW_TAGS = {
-    "revenue": ["RevenueFromContractWithCustomerExcludingAssessedTax",
-                "Revenues"],
-    "ebit": ["OperatingIncomeLoss"],
-    "da": ["DepreciationDepletionAndAmortization",
-           "DepreciationAmortizationAndAccretionNet", "Depreciation"],
-    "capex": ["PaymentsToAcquirePropertyPlantAndEquipment"],
+    "revenue":  ["RevenueFromContractWithCustomerExcludingAssessedTax",
+                 "Revenues"],
+    "ebit":     ["OperatingIncomeLoss"],
+    "da":       ["DepreciationDepletionAndAmortization",
+                 "DepreciationAmortizationAndAccretionNet", "Depreciation"],
+    "capex":    ["PaymentsToAcquirePropertyPlantAndEquipment"],
     "interest": ["InterestExpense", "InterestExpenseDebt",
                  "InterestIncomeExpenseNonoperatingNet"],
-    "pretax": ["IncomeLossFromContinuingOperationsBeforeIncomeTaxes"
-               "ExtraordinaryItemsNoncontrollingInterest"],
-    "tax": ["IncomeTaxExpenseBenefit"],
+    "pretax":   ["IncomeLossFromContinuingOperationsBeforeIncomeTaxes"
+                 "ExtraordinaryItemsNoncontrollingInterest"],
+    "tax":      ["IncomeTaxExpenseBenefit"],
 }
+
 BS_TAGS = {
-    "assets_current": ["AssetsCurrent"],
-    "cash": ["CashAndCashEquivalentsAtCarryingValue"],
+    "assets_current":      ["AssetsCurrent"],
+    "cash":                ["CashAndCashEquivalentsAtCarryingValue"],
     "liabilities_current": ["LiabilitiesCurrent"],
-    "debt_current": ["DebtCurrent", "LongTermDebtCurrent",
-                     "ShortTermBorrowings", "CommercialPaper"],
-    "debt_noncurrent": ["LongTermDebtNoncurrent"],
-    "equity": ["StockholdersEquity"],
+    "debt_current":        ["DebtCurrent", "LongTermDebtCurrent",
+                            "ShortTermBorrowings", "CommercialPaper"],
+    "debt_noncurrent":     ["LongTermDebtNoncurrent"],
+    "equity":              ["StockholdersEquity"],
 }
 SHARE_TAGS = ["WeightedAverageNumberOfDilutedSharesOutstanding"]
 
@@ -103,7 +104,7 @@ def ytd_pair(ents, fy_end):
                 and e["end"] > fy_end]
     if not interims:
         return None, None
-    cur = max(interims, key=lambda e: (e["end"], days(e)))
+    cur   = max(interims, key=lambda e: (e["end"], days(e)))
     prior = [e for e in ents if days(e) and abs(days(e) - days(cur)) <= 10
              and e["end"] < cur["end"] and e["end"] <= fy_end]
     pri = max(prior, key=lambda e: e["end"]) if prior else None
@@ -121,11 +122,12 @@ def ttm(ents):
                       and days(e) and 330 <= days(e) <= 400),
                      key=lambda e: e["end"])
         prior_fy = fys[-2]["val"] if len(fys) >= 2 else None
-        return fy["val"], prior_fy, [fy], \
-            "no interim pair; TTM = latest FY, prior = previous FY"
+        return (fy["val"], prior_fy, [fy],
+                "no interim pair; TTM = latest FY, prior = previous FY")
     val = fy["val"] - pri["val"] + cur["val"]
-    return val, fy["val"], [fy, pri, cur], \
-        f"TTM = FY {fy['val']:,} - prior YTD {pri['val']:,} + YTD {cur['val']:,}"
+    return (val, fy["val"], [fy, pri, cur],
+            f"TTM = FY {fy['val']:,} - prior YTD {pri['val']:,} "
+            f"+ YTD {cur['val']:,}")
 
 
 def latest_instant(ents):
@@ -161,14 +163,19 @@ def pull(cik, tag_map, ref_end=None, flow=True):
 
 
 def src(e, tag):
-    return {"tag": tag, "period_end": e["end"], "form": e.get("form"),
-            "accession": e.get("accn"), "filed": e.get("filed")}
+    return {
+        "tag":        tag,
+        "period_end": e["end"],
+        "form":       e.get("form"),
+        "accession":  e.get("accn"),
+        "filed":      e.get("filed"),
+    }
 
 
 def main():
     if len(sys.argv) < 2:
         raise SystemExit(__doc__)
-    ticker = sys.argv[1].upper()
+    ticker   = sys.argv[1].upper()
     out_path = None
     if "--out" in sys.argv:
         out_path = sys.argv[sys.argv.index("--out") + 1]
@@ -179,10 +186,10 @@ def main():
           file=sys.stderr)
 
     rev_tag, rev_ents = pull(cik, {"revenue": FLOW_TAGS["revenue"]})["revenue"]
-    rev_fy = latest_fy(rev_ents) if rev_ents else None
-    ref_end = rev_fy["end"] if rev_fy else None
-    flows = pull(cik, FLOW_TAGS, ref_end=ref_end)
-    bs = pull(cik, BS_TAGS, ref_end=ref_end, flow=False)
+    rev_fy      = latest_fy(rev_ents) if rev_ents else None
+    ref_end     = rev_fy["end"] if rev_fy else None
+    flows       = pull(cik, FLOW_TAGS, ref_end=ref_end)
+    bs          = pull(cik, BS_TAGS, ref_end=ref_end, flow=False)
     shares_ents = entries(concept(cik, SHARE_TAGS[0]))
 
     report, vals = {}, {}
@@ -210,7 +217,7 @@ def main():
         if e is None:
             report[key] = "TAG NOT FOUND - supply manually, do not estimate"
             continue
-        vals[key] = e["val"]
+        vals[key]   = e["val"]
         report[key] = {"tag": tag, "usd": e["val"], "source": src(e, tag)}
 
     sh = None
@@ -219,7 +226,7 @@ def main():
         cur, _ = ytd_pair(shares_ents, fy["end"]) if fy else (None, None)
         sh = cur or fy
     if sh:
-        vals["shares"] = sh["val"]
+        vals["shares"]   = sh["val"]
         report["shares"] = {"tag": SHARE_TAGS[0], "shares": sh["val"],
                             "basis": "latest interim diluted WASO"
                             if sh.get("form") == "10-Q" else "FY diluted WASO",
@@ -230,7 +237,7 @@ def main():
     else:
         report["shares"] = "TAG NOT FOUND - supply manually"
 
-    m = 1e6
+    m     = 1e6
     draft = {"ticker": ticker, "_review": "DRAFT - fill price, beta_u, rf; "
              "verify every figure against sources below"}
     if vals.get("revenue"):
@@ -246,7 +253,8 @@ def main():
         draft["tax_rate"] = vals["tax"] / vals["pretax"]
     if vals.get("interest") is not None:
         draft["ttm_interest"] = vals["interest"] / m
-    debt = (vals.get("debt_current") or 0) + (vals.get("debt_noncurrent") or 0)
+    debt                = ((vals.get("debt_current") or 0)
+                           + (vals.get("debt_noncurrent") or 0))
     draft["total_debt"] = debt / m
     if vals.get("cash") is not None:
         draft["cash"] = vals["cash"] / m
@@ -259,7 +267,7 @@ def main():
             draft["nwc_pct"] = nwc / vals["revenue"]
 
     result = {"draft_inputs": draft, "sources": report}
-    text = json.dumps(result, indent=2)
+    text   = json.dumps(result, indent=2)
     if out_path:
         with open(out_path, "w") as f:
             f.write(text)

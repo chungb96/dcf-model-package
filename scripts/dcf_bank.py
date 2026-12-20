@@ -15,21 +15,22 @@ TG = 0.025  # terminal growth, fixed
 
 
 def run(inp):
-    price = inp["price"]
-    shares_m = inp["shares_m"]
-    tbv0 = inp["tbv_0"]
-    rotce = inp["rotce"]
-    payout = inp["payout"]
+    price     = inp["price"]
+    shares_m  = inp["shares_m"]
+    tbv0      = inp["tbv_0"]
+    rotce     = inp["rotce"]
+    payout    = inp["payout"]
     retention = 1 - payout
-    coe = inp.get("coe")
-    notes = []
+    coe       = inp.get("coe")
+    notes     = []
     if coe is None:
         beta = inp.get("beta", 1.0)
-        coe = inp["rf"] + beta * inp.get("erp", 0.045)
+        coe  = inp["rf"] + beta * inp.get("erp", 0.045)
         if "beta" not in inp:
             notes.append("beta unavailable — fell back to 1.00")
     if coe - TG < 0.02:
-        notes.append(f"WARNING: CoE-g spread {coe - TG:.2%} < 2pp — terminal values unstable")
+        notes.append(f"WARNING: CoE-g spread {coe - TG:.2%} < 2pp — "
+                     f"terminal values unstable")
     if rotce <= TG:
         notes.append("WARNING: ROTCE <= terminal g — steady-state payout undefined")
 
@@ -39,29 +40,33 @@ def run(inp):
     tbv, dists, ris = tbv0, [], []
     for _ in range(5):
         ni = rotce * tbv
-        d = ni * payout
+        d  = ni * payout
         ris.append((rotce - coe) * tbv)
         tbv = tbv + ni - d  # = tbv * (1 + gs)
         dists.append(d)
-    tbv5 = tbv
+    tbv5     = tbv
     tbv_path = []
-    _t = tbv0
+    _t       = tbv0
     for _ in range(5):
         _t = _t * (1 + gs)
         tbv_path.append(_t)
 
     # Terminal steady state: payout* = 1 - g/ROTCE (one economics, both models)
     payout_star = 1 - TG / rotce if rotce > TG else float("nan")
-    dist6 = rotce * tbv5 * payout_star if rotce > TG else float("nan")
-    tv_ddm = dist6 / (coe - TG) if rotce > TG else float("nan")
-    ri6 = (rotce - coe) * tbv5
-    tv_ri = ri6 / (coe - TG)
-    notes.append(f"explicit payout {payout:.1%} -> steady-state payout* {payout_star:.1%}")
+    dist6       = rotce * tbv5 * payout_star if rotce > TG else float("nan")
+    tv_ddm      = dist6 / (coe - TG) if rotce > TG else float("nan")
+    ri6         = (rotce - coe) * tbv5
+    tv_ri       = ri6 / (coe - TG)
+    notes.append(f"explicit payout {payout:.1%} -> steady-state "
+                 f"payout* {payout_star:.1%}")
     notes.append("terminal assumes the ROTCE spread persists in perpetuity "
                  "(deliberate simplification vs McKinsey ROIC fade)")
 
-    v_ddm = sum(d / (1 + coe) ** (t + 1) for t, d in enumerate(dists)) + tv_ddm / (1 + coe) ** 5
-    v_ri = tbv0 + sum(r / (1 + coe) ** (t + 1) for t, r in enumerate(ris)) + tv_ri / (1 + coe) ** 5
+    v_ddm = (sum(d / (1 + coe) ** (t + 1) for t, d in enumerate(dists))
+             + tv_ddm / (1 + coe) ** 5)
+    v_ri  = (tbv0
+             + sum(r / (1 + coe) ** (t + 1) for t, r in enumerate(ris))
+             + tv_ri / (1 + coe) ** 5)
     fv_ddm, fv_ri = v_ddm / shares_m, v_ri / shares_m
     blend = (fv_ddm + fv_ri) / 2
     if blend > 0:
@@ -71,12 +76,17 @@ def run(inp):
         notes.append("blended fair value <= 0; margin of safety set to None")
 
     out = {
-        "sustainable_growth": gs, "retention": retention,
-        "distributions": dists, "residual_income": ris, "tbv_path": tbv_path,
+        "sustainable_growth":  gs,
+        "retention":           retention,
+        "distributions":       dists,
+        "residual_income":     ris,
+        "tbv_path":            tbv_path,
         "steady_state_payout": payout_star,
-        "fv_ddm": fv_ddm, "fv_residual_income": fv_ri,
-        "blended_fair_value": blend, "margin_of_safety_pct": mos,
-        "notes": notes,
+        "fv_ddm":              fv_ddm,
+        "fv_residual_income":  fv_ri,
+        "blended_fair_value":  blend,
+        "margin_of_safety_pct": mos,
+        "notes":               notes,
     }
 
     # Reverse DDM (DDM-leg-implied): bisection on g* in [-10%, +40%]

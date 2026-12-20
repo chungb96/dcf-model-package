@@ -38,20 +38,20 @@ DEFAULT_WEIGHTS = {"bear": 0.25, "base": 0.50, "bull": 0.25}
 
 
 def main():
-    toks = sys.argv[1:]
+    toks       = sys.argv[1:]
     model_flag = None
     if "--model" in toks:
         i = toks.index("--model")
         if i + 1 < len(toks):
             model_flag = toks[i + 1]
-            toks = toks[:i] + toks[i + 2:]
+            toks       = toks[:i] + toks[i + 2:]
     if len(toks) != 1:
         print(__doc__)
         sys.exit(1)
     with open(toks[0]) as f:
         spec = json.load(f)
     model = model_flag or spec.get("model", "standard")
-    run = run_hypergrowth if model == "hypergrowth" else run_standard
+    run   = run_hypergrowth if model == "hypergrowth" else run_standard
     with open(spec["base_inputs"]) as f:
         base = json.load(f)
 
@@ -63,9 +63,9 @@ def main():
         inp.update(sc.get("overrides", {}))
         out = run(inp)
         row = {
-            "label": sc["label"],
-            "overrides": sc.get("overrides", {}),
-            "wacc": round(out["wacc"], 4),
+            "label":      sc["label"],
+            "overrides":  sc.get("overrides", {}),
+            "wacc":       round(out["wacc"], 4),
             "fair_value": round(out["fair_value"], 2),
             "upside_pct": round(out["upside_pct"], 4),
             "margin_of_safety_pct": (round(out["margin_of_safety_pct"], 4)
@@ -75,30 +75,33 @@ def main():
         for key in ("tv_method", "tv_share_of_ev", "ronic",
                     "implied_ronic_gordon", "ep_check_gap_pct"):
             if out.get(key) is not None:
-                v = out[key]
+                v        = out[key]
                 row[key] = round(v, 4) if isinstance(v, float) else v
         w = sc.get("weight", spec_weights.get(sc["label"].lower()))
-        if w is None and sc["label"].lower() in DEFAULT_WEIGHTS \
-                and not spec_weights:
+        if (w is None and sc["label"].lower() in DEFAULT_WEIGHTS
+                and not spec_weights):
             w = DEFAULT_WEIGHTS[sc["label"].lower()]
         if w is not None:
             row["weight"] = float(w)
         rows.append(row)
 
-    print(f"{'Scenario':<10} {'WACC':>7} {'Fair value':>11} {'Upside':>8} {'MoS':>8}  Changed inputs")
+    print(f"{'Scenario':<10} {'WACC':>7} {'Fair value':>11} "
+          f"{'Upside':>8} {'MoS':>8}  Changed inputs")
     for r in rows:
         chg = ", ".join(f"{k}={v}" for k, v in r["overrides"].items()) or "(base)"
         print(f"{r['label']:<10} {r['wacc'] * 100:>6.2f}%"
               f" {r['fair_value']:>11.2f}"
               f" {r['upside_pct'] * 100:>+7.1f}%"
-              f" {(r['margin_of_safety_pct'] * 100 if r['margin_of_safety_pct'] is not None else float('nan')):>+7.1f}%  {chg}")
+              f" {(r['margin_of_safety_pct'] * 100
+                   if r['margin_of_safety_pct'] is not None
+                   else float('nan')):>+7.1f}%  {chg}")
 
     weighted = None
     if rows and all("weight" in r for r in rows):
         tot = sum(r["weight"] for r in rows)
         if tot > 0:
             weighted = sum(r["weight"] * r["fair_value"] for r in rows) / tot
-            wdesc = ", ".join(f"{r['label']} {r['weight'] / tot:.0%}"
+            wdesc    = ", ".join(f"{r['label']} {r['weight'] / tot:.0%}"
                               for r in rows)
             print(f"\nProbability-weighted fair value ({wdesc}): ${weighted:,.2f}")
 

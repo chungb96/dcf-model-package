@@ -45,6 +45,7 @@ Usage: python3 dcf_standard.py inputs.json
 Prints a JSON result to stdout.
 """
 import json
+import math
 import sys
 
 # terminal growth, methodology default (input "tg" overrides)
@@ -54,6 +55,26 @@ METHODOLOGY_VERSION = "1.6.1"
 
 def clamp(x, lo, hi):
     return max(lo, min(hi, x))
+
+
+def _strict_json(obj):
+    """Replace NaN/Infinity floats with None so output is strict JSON."""
+    if isinstance(obj, float):
+        return obj if math.isfinite(obj) else None
+    if isinstance(obj, dict):
+        return {k: _strict_json(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_strict_json(v) for v in obj]
+    return obj
+
+
+def _validate(price, shares_m=None, tax_rate=None):
+    if not price > 0:
+        raise ValueError(f"price must be > 0, got {price}")
+    if shares_m is not None and not shares_m > 0:
+        raise ValueError(f"shares_m must be > 0, got {shares_m}")
+    if tax_rate is not None and not 0 <= tax_rate < 1:
+        raise ValueError(f"tax_rate must be in [0, 1), got {tax_rate}")
 
 
 def run(inp):
@@ -69,6 +90,7 @@ def run(inp):
     rf          = inp["rf"]
     erp         = inp.get("erp", 0.045)
     notes       = []
+    _validate(price, shares_m, tax)
 
     tg = float(inp.get("tg", TG))
     if tg != TG:
@@ -444,10 +466,10 @@ def run(inp):
         "no_solution_bound": no_solution_bound,
     }
 
-    return out
+    return _strict_json(out)
 
 
 if __name__ == "__main__":
     with open(sys.argv[1]) as f:
         inp = json.load(f)
-    print(json.dumps(run(inp), indent=2))
+    print(json.dumps(run(inp), indent=2, allow_nan=False))

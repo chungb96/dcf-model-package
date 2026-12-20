@@ -34,7 +34,7 @@ Prints a JSON result to stdout.
 import json
 import sys
 
-from dcf_standard import run as _std_run, TG
+from dcf_standard import run as _std_run, TG, _strict_json, _validate
 
 METHODOLOGY_VERSION = "1.6.1"
 
@@ -52,6 +52,7 @@ def run(inp):
     fcf_0 = inp.get("fcf_0", inp.get("fcff_0"))
     if fcf_0 is None:
         raise ValueError("fcf_0 (or fcff_0) is required for the hypergrowth model")
+    _validate(price, shares_m, inp.get("tax_rate"))
     midyear           = inp.get("midyear", True)
     tg                = float(inp.get("tg", TG))
     preferred_stock   = float(inp.get("preferred_stock", 0.0))
@@ -63,9 +64,14 @@ def run(inp):
     if wacc <= tg:
         raise ValueError(f"WACC {wacc:.2%} <= terminal growth {tg:.2%} — "
                          f"terminal value undefined")
+    # Inherit only the WACC-construction notes from dcf_standard, matched
+    # by their exact prefixes (substring matching broke silently whenever
+    # note wording changed).
+    _wacc_note_prefixes = ("beta:", "beta unavailable", "debt <1%",
+                           "avg_total_debt", "CoD:", "cod_market",
+                           "WACC ")
     notes = [t for t in std["notes"]
-             if ("WACC" in t or "beta" in t or "debt" in t or "CoD" in t)
-             and "reverse DCF" not in t and "CAGR" not in t]
+             if t.startswith(_wacc_note_prefixes)]
     notes.append(f"hypergrowth model: {n}-year explicit stage 1, "
                  f"terminal g {tg:.1%}, WACC taken from dcf_standard")
 
@@ -80,12 +86,12 @@ def run(inp):
     nopat_t       = inp.get("nopat_terminal")
     ronic         = inp.get("ronic")
     implied_ronic = None
-    if nopat_t:
+    if nopat_t is not None and float(nopat_t) != 0:
         fcff_t1 = fcffs[-1] * (1 + tg)
         ir      = 1 - fcff_t1 / float(nopat_t)
         if ir > 0.01:
             implied_ronic = tg / ir
-    if nopat_t and ronic:
+    if nopat_t is not None and ronic is not None:
         ronic = float(ronic)
         if ronic <= tg:
             notes.append(f"RONIC {ronic:.2%} <= terminal growth — floored at "
@@ -96,10 +102,10 @@ def run(inp):
     else:
         tv        = fcffs[-1] * (1 + tg) / (wacc - tg)
         tv_method = "gordon"
-        if nopat_t and not ronic:
+        if nopat_t is not None and ronic is None:
             notes.append("nopat_terminal given without ronic — Gordon TV used; "
                          "implied RONIC reported")
-        elif not nopat_t:
+        elif nopat_t is None:
             notes.append("no nopat_terminal/ronic — Gordon TV (supply both "
                          "for the key value driver TV)")
 
@@ -176,34 +182,56 @@ def run(inp):
     max_g             = max(g)
     # implied single-year rate <= 100%
     s_max             = (1.0 / max_g) if max_g > 0 else 0.0
-    v0, vhi = val_at(0.0), val_at(s_max)
     scalar            = None
     no_solution_bound = None
-    if vhi < price:
-        no_solution_bound            = "above_upper"
+    if float(fcf_0) < 0:
+        # Off a negative base, faster stage-1 growth makes FCFF more
+        # negative, so value FALLS as the scalar rises: a mathematical
+        # crossing may exist, but "scalar <= 1 passes" would invert its
+        # meaning. Like dcf_standard's negative-FCFF_0 rule, report an
+        # explicit no-solution (screen fail) instead.
+        no_solution_bound            = "negative_fcf_0"
         out["implied_stage1_scalar"] = "no solution"
         out["notes"].append(
-            "reverse DCF: no solution above the scaling bound — matching the "
-            "market price would require a stage-1 year above +100% growth")
-    elif v0 > price:
-        no_solution_bound            = "below_lower"
+            "reverse DCF: no solution — fcf_0 is negative, so growth "
+            "scaling is not an admissible expression of the price")
+    elif s_max == 0:
+        no_solution_bound            = "nonpositive_stage1_growth"
         out["implied_stage1_scalar"] = "no solution"
         out["notes"].append(
-            "reverse DCF: no solution below the scaling bound — market price "
-            "is below the zero-growth value")
+            "reverse DCF: no solution — no positive stage-1 growth rate "
+            "to scale")
     else:
-        lo, hi = 0.0, s_max
-        for _ in range(100):
-            mid = (lo + hi) / 2
-            if abs(val_at(mid) - price) < 0.01:
-                break
-            if val_at(mid) < price:
-                lo = mid
-            else:
-                hi = mid
-        scalar = (lo + hi) / 2
-        out["implied_stage1_scalar"] = scalar
-        out["implied_stage1_growth"] = [scalar * gt for gt in g]
+        v0, vhi    = val_at(0.0), val_at(s_max)
+        increasing = vhi >= v0  # value vs scalar; normally increasing
+        lo_v, hi_v = (v0, vhi) if increasing else (vhi, v0)
+        if price > hi_v:
+            no_solution_bound            = "above_upper"
+            out["implied_stage1_scalar"] = "no solution"
+            out["notes"].append(
+                "reverse DCF: no solution above the scaling bound — "
+                "matching the market price would require a stage-1 year "
+                "above +100% growth")
+        elif price < lo_v:
+            no_solution_bound            = "below_lower"
+            out["implied_stage1_scalar"] = "no solution"
+            out["notes"].append(
+                "reverse DCF: no solution below the scaling bound — market "
+                "price is below the zero-growth value")
+        else:
+            lo, hi = 0.0, s_max
+            for _ in range(100):
+                mid = (lo + hi) / 2
+                vm  = val_at(mid)
+                if abs(vm - price) < 0.01:
+                    break
+                if (vm < price) == increasing:
+                    lo = mid
+                else:
+                    hi = mid
+            scalar = (lo + hi) / 2
+            out["implied_stage1_scalar"] = scalar
+            out["implied_stage1_growth"] = [scalar * gt for gt in g]
     out["reverse_no_solution_bound"] = no_solution_bound
     # §3.1 screen verdict, mechanical: scalar <= 1.00x passes.
     if scalar is None and no_solution_bound == "below_lower":
@@ -217,10 +245,10 @@ def run(inp):
     out["screen"] = {"verdict":           verdict,
                      "no_solution_bound": no_solution_bound}
 
-    return out
+    return _strict_json(out)
 
 
 if __name__ == "__main__":
     with open(sys.argv[1]) as f:
         inp = json.load(f)
-    print(json.dumps(run(inp), indent=2))
+    print(json.dumps(run(inp), indent=2, allow_nan=False))

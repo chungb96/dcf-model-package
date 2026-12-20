@@ -18,6 +18,7 @@ info. Set SEC_USER_AGENT="your-name your-email" in the environment.
 import json
 import os
 import sys
+import urllib.error
 import urllib.request
 from datetime import date
 
@@ -70,18 +71,38 @@ def concept(cik, tag, taxonomy="us-gaap"):
            f"CIK{cik:010d}/{taxonomy}/{tag}.json")
     try:
         return get(url)
-    except Exception:
-        return None
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None  # filer does not report this tag
+        raise SystemExit(
+            f"EDGAR request failed for {tag}: HTTP {e.code} {e.reason} — "
+            f"check SEC_USER_AGENT (contact info required) and rate "
+            f"limits; not treating this as a missing tag")
+    except urllib.error.URLError as e:
+        raise SystemExit(f"EDGAR request failed for {tag}: {e.reason} — "
+                         f"network error, not a missing tag")
 
 
 def entries(data):
     if not data:
         return []
     units = data.get("units", {})
+    raw   = None
     for unit in ("USD", "shares"):
         if unit in units:
-            return units[unit]
-    return next(iter(units.values()), [])
+            raw = units[unit]
+            break
+    if raw is None:
+        return []  # unknown unit (e.g. USD/shares) — treat as missing
+    # Restatements: the same period can appear in several filings; keep
+    # only the most recently filed entry per period.
+    best = {}
+    for e in raw:
+        key = (e.get("start"), e["end"])
+        if key not in best or (e.get("filed", ""), e.get("accn", "")) > \
+                (best[key].get("filed", ""), best[key].get("accn", "")):
+            best[key] = e
+    return list(best.values())
 
 
 def days(e):
@@ -171,6 +192,54 @@ def src(e, tag):
         "filed":      e.get("filed"),
     }
 
+def current_instant(cik, tag, ref_end):
+    """(entry, stale_end): latest instant for tag if current vs ref_end."""
+    ents = entries(concept(cik, tag))
+    e    = latest_instant(ents)
+    if e is None:
+        return None, None
+    if ref_end and (date.fromisoformat(ref_end)
+                    - date.fromisoformat(e["end"])).days > 400:
+        return None, e["end"]
+    return e, None
+
+
+def pull_debt_current(cik, ref_end):
+    """Current debt, summing distinct components.
+
+    DebtCurrent already aggregates current debt, so when present (and
+    current) it is used alone. Otherwise sum LongTermDebtCurrent plus
+    ShortTermBorrowings — or CommercialPaper when ShortTermBorrowings is
+    absent (CP is typically inside short-term borrowings, so adding both
+    would double count). Returns (value_or_None, report_entry).
+    """
+    e, stale = current_instant(cik, "DebtCurrent", ref_end)
+    if e is not None:
+        return e["val"], {"tag": "DebtCurrent", "usd": e["val"],
+                          "source": src(e, "DebtCurrent")}
+    parts = []
+    for tag in ("LongTermDebtCurrent", "ShortTermBorrowings"):
+        e, _ = current_instant(cik, tag, ref_end)
+        if e is not None:
+            parts.append((tag, e))
+    if not any(tag == "ShortTermBorrowings" for tag, _ in parts):
+        e, _ = current_instant(cik, "CommercialPaper", ref_end)
+        if e is not None:
+            parts.append(("CommercialPaper", e))
+    if not parts:
+        note = "TAG NOT FOUND - supply manually, do not estimate"
+        if stale:
+            note = (f"STALE TAG DebtCurrent (last period ends {stale}) - "
+                    f"supply manually")
+        return None, note
+    total = sum(e["val"] for _, e in parts)
+    return total, {"tag": "+".join(tag for tag, _ in parts),
+                   "usd": total,
+                   "note": "sum of distinct current-debt components",
+                   "sources": [src(e, tag) for tag, e in parts]}
+
+
+
 
 def main():
     if len(sys.argv) < 2:
@@ -178,18 +247,26 @@ def main():
     ticker   = sys.argv[1].upper()
     out_path = None
     if "--out" in sys.argv:
-        out_path = sys.argv[sys.argv.index("--out") + 1]
+        i = sys.argv.index("--out")
+        if i + 1 >= len(sys.argv):
+            raise SystemExit("usage: python3 sec_pull.py TICKER "
+                             "[--out inputs-draft.json]")
+        out_path = sys.argv[i + 1]
 
     cik, name = resolve_cik(ticker)
     print(f"{ticker} -> CIK {cik} ({name})", file=sys.stderr)
     print("Verify this is the company you meant before trusting figures.",
           file=sys.stderr)
 
-    rev_tag, rev_ents = pull(cik, {"revenue": FLOW_TAGS["revenue"]})["revenue"]
+    _, rev_ents = pull(cik, {"revenue": FLOW_TAGS["revenue"]})["revenue"]
     rev_fy      = latest_fy(rev_ents) if rev_ents else None
     ref_end     = rev_fy["end"] if rev_fy else None
     flows       = pull(cik, FLOW_TAGS, ref_end=ref_end)
-    bs          = pull(cik, BS_TAGS, ref_end=ref_end, flow=False)
+    # debt_current is pulled separately (component summing, see
+    # pull_debt_current), so exclude it from the first-match pull.
+    bs          = pull(cik, {k: v for k, v in BS_TAGS.items()
+                             if k != "debt_current"},
+                       ref_end=ref_end, flow=False)
     shares_ents = entries(concept(cik, SHARE_TAGS[0]))
 
     report, vals = {}, {}
@@ -219,6 +296,9 @@ def main():
             continue
         vals[key]   = e["val"]
         report[key] = {"tag": tag, "usd": e["val"], "source": src(e, tag)}
+    debt_cur, report["debt_current"] = pull_debt_current(cik, ref_end)
+    if debt_cur is not None:
+        vals["debt_current"] = debt_cur
 
     sh = None
     if shares_ents:
@@ -253,9 +333,24 @@ def main():
         draft["tax_rate"] = vals["tax"] / vals["pretax"]
     if vals.get("interest") is not None:
         draft["ttm_interest"] = vals["interest"] / m
-    debt                = ((vals.get("debt_current") or 0)
-                           + (vals.get("debt_noncurrent") or 0))
-    draft["total_debt"] = debt / m
+    # Never emit total_debt 0.0 for missing tags: omit it when neither
+    # half was found, and flag the missing half when only one was.
+    have_cur  = vals.get("debt_current") is not None
+    have_non  = vals.get("debt_noncurrent") is not None
+    if have_cur and have_non:
+        draft["total_debt"] = (vals["debt_current"]
+                               + vals["debt_noncurrent"]) / m
+    elif have_cur or have_non:
+        draft["total_debt"] = (vals["debt_current"] if have_cur
+                               else vals["debt_noncurrent"]) / m
+        report["total_debt"] = (
+            "WARNING: only "
+            + ("current" if have_cur else "noncurrent")
+            + " debt found — total_debt in the draft excludes the missing "
+              "half; supply it manually")
+    else:
+        report["total_debt"] = ("TAG NOT FOUND - total_debt omitted from "
+                                "draft; supply manually, do not assume 0")
     if vals.get("cash") is not None:
         draft["cash"] = vals["cash"] / m
     if vals.get("shares"):
@@ -267,7 +362,7 @@ def main():
             draft["nwc_pct"] = nwc / vals["revenue"]
 
     result = {"draft_inputs": draft, "sources": report}
-    text   = json.dumps(result, indent=2)
+    text   = json.dumps(result, indent=2, allow_nan=False)
     if out_path:
         with open(out_path, "w") as f:
             f.write(text)

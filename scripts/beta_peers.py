@@ -49,9 +49,13 @@ def monthly_closes(ticker, years=7):
     req = urllib.request.Request(url, headers=UA)
     with urllib.request.urlopen(req, timeout=30) as r:
         data = json.load(r)
-    res        = data["chart"]["result"][0]
+    result = data["chart"]["result"]
+    if not result:
+        raise ValueError(f"no price history returned for {ticker}")
+    res        = result[0]
     timestamps = res.get("timestamp") or []
-    adj        = res.get("indicators", {}).get("adjclose", [{}])[0].get("adjclose")
+    adj_list   = res.get("indicators", {}).get("adjclose") or [{}]
+    adj        = adj_list[0].get("adjclose") if adj_list else None
     series     = adj if adj else res["indicators"]["quote"][0]["close"]
     now        = datetime.datetime.now(datetime.timezone.utc)
     out        = {}
@@ -71,10 +75,14 @@ def aligned_returns(asset_map, market_map, months):
     common = sorted(set(asset_map) & set(market_map))
     # Keep months+1 closes so the return count is `months` when available.
     common = common[-(months + 1):]
-    a      = [asset_map[ts] for ts in common]
-    m      = [market_map[ts] for ts in common]
-    a_rets = [a[i] / a[i - 1] - 1 for i in range(1, len(a)) if a[i - 1]]
-    m_rets = [m[i] / m[i - 1] - 1 for i in range(1, len(m)) if m[i - 1]]
+    a = [asset_map[ts] for ts in common]
+    m = [market_map[ts] for ts in common]
+    # Filter as PAIRS: drop an index if either prior price is falsy, so
+    # the two return series can never misalign or differ in length.
+    pairs  = [(a[i] / a[i - 1] - 1, m[i] / m[i - 1] - 1)
+              for i in range(1, len(a)) if a[i - 1] and m[i - 1]]
+    a_rets = [x for x, _ in pairs]
+    m_rets = [y for _, y in pairs]
     return a_rets, m_rets
 
 
@@ -88,6 +96,11 @@ def ols_beta(asset, market):
 
 
 def run(inp):
+    if "target_dv" in inp and not 0 <= float(inp["target_dv"]) < 1:
+        raise ValueError(f"target_dv must be in [0, 1), got "
+                         f"{inp['target_dv']} — D/E is undefined at or above 1")
+    if "target_de" in inp and float(inp["target_de"]) < 0:
+        raise ValueError(f"target_de must be >= 0, got {inp['target_de']}")
     months  = int(inp.get("months", 60))
     spy_map = monthly_closes("SPY")
     peers_out, unlevered = [], []
@@ -107,7 +120,11 @@ def run(inp):
         if b is None:
             notes.append(f"{t}: beta regression failed — skipped")
             continue
-        de = float(p["debt"]) / float(p["equity"]) if p["equity"] else 0.0
+        if not float(p["equity"]) > 0:
+            notes.append(f"{t}: equity {p['equity']} <= 0 — cannot unlever "
+                         f"beta; skipped")
+            continue
+        de = float(p["debt"]) / float(p["equity"])
         bu = b / (1 + de)
         unlevered.append(bu)
         row = {"ticker": t, "beta_raw": round(b, 4),
@@ -124,9 +141,14 @@ def run(inp):
     med_u = statistics.median(unlevered)
     if "target_de" in inp:
         de_t = float(inp["target_de"])
+        if de_t < 0:
+            raise ValueError(f"target_de must be >= 0, got {de_t}")
     elif "target_dv" in inp:
-        dv   = float(inp["target_dv"])
-        de_t = dv / (1 - dv) if dv < 1 else 0.0
+        dv = float(inp["target_dv"])
+        if not 0 <= dv < 1:
+            raise ValueError(f"target_dv must be in [0, 1), got {dv} — "
+                             f"D/E is undefined at or above 1")
+        de_t = dv / (1 - dv)
     else:
         de_t = 0.0
         notes.append("no target structure given — relevered beta uses D/E = 0; "

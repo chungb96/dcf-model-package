@@ -42,16 +42,23 @@ def main():
     model_flag = None
     if "--model" in toks:
         i = toks.index("--model")
-        if i + 1 < len(toks):
-            model_flag = toks[i + 1]
-            toks       = toks[:i] + toks[i + 2:]
+        if i + 1 >= len(toks):
+            print("error: --model requires a value "
+                  "(standard|hypergrowth)", file=sys.stderr)
+            sys.exit(2)
+        model_flag = toks[i + 1]
+        toks       = toks[:i] + toks[i + 2:]
     if len(toks) != 1:
         print(__doc__)
         sys.exit(1)
     with open(toks[0]) as f:
         spec = json.load(f)
     model = model_flag or spec.get("model", "standard")
-    run   = run_hypergrowth if model == "hypergrowth" else run_standard
+    if model not in ("standard", "hypergrowth"):
+        print(f"error: unknown model {model!r} — expected "
+              f"'standard' or 'hypergrowth'", file=sys.stderr)
+        sys.exit(2)
+    run = run_hypergrowth if model == "hypergrowth" else run_standard
     with open(spec["base_inputs"]) as f:
         base = json.load(f)
 
@@ -106,7 +113,7 @@ def main():
             print(f"\nProbability-weighted fair value ({wdesc}): ${weighted:,.2f}")
 
     print()
-    print(json.dumps(rows, indent=2))
+    print(json.dumps(rows, indent=2, allow_nan=False))
     if weighted is not None:
         print(json.dumps({"weighted_fair_value": round(weighted, 2)}, indent=2))
 

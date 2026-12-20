@@ -40,6 +40,87 @@ plus a reverse DCF, never a buy/sell recommendation.
    report is written (load-bearing assumption named up front, stated-
    assumptions table, mechanical output only).
 
+## Running it
+
+Requirements: Python 3 (standard library only — nothing to install) and
+internet access for SEC EDGAR and FRED. Clone the repo and work from its
+root:
+
+```bash
+git clone https://github.com/chungb96/dcf-model-package.git
+cd dcf-model-package
+```
+
+### With an LLM agent
+
+This package is designed to be run by an LLM agent with shell and web
+access (Claude Code, Codex, Muse, or similar). The two files in `skills/`
+are the playbooks: `stock-valuation` is the end-to-end workflow and
+`sec-filing-pull` is the data-extraction procedure it calls. Point your
+agent at the repo and ask, for example:
+
+> Read skills/stock-valuation/SKILL.md and skills/sec-filing-pull/SKILL.md,
+> then run a valuation on AAPL following them exactly: pull inputs from SEC
+> EDGAR (never from memory), use the methodology in methodology/, run the
+> scripts in scripts/, and write the report with bear/base/bull, the
+> reverse-DCF screen verdict, and the load-bearing assumption named up
+> front. Mechanical output only, no recommendation.
+
+The agent should resolve the ticker to a CIK, pull each line item from
+EDGAR's XBRL API with its accession number, build the input JSON, run the
+matching script, and save inputs/outputs so the run is reproducible. If
+your agent supports skills natively, install the two `skills/` folders as
+skills and just ask for a valuation by ticker.
+
+### Manually, from the command line
+
+Every script takes one JSON input file and prints a JSON result. Run them
+from the `scripts/` folder (they import each other):
+
+```bash
+cd scripts
+python3 beta_peers.py peers.json          # peer-median unlevered beta
+python3 dcf_standard.py inputs.json       # standard DCF + reverse DCF
+python3 dcf_hypergrowth.py inputs.json    # two-stage hypergrowth variant
+python3 dcf_bank.py inputs.json           # banks / insurers
+python3 dcf_utility.py inputs.json        # regulated utilities
+python3 dcf_scenarios.py scenarios.json   # bear/base/bull wrapper
+```
+
+A standard-model `inputs.json` (USD millions unless noted; full key list
+and defaults are in the header of `dcf_standard.py`, and the governing
+rules for each input are in `methodology/methodology.md`):
+
+```json
+{
+  "ticker": "LEN",
+  "price": 69.93,
+  "shares_m": 235.493,
+  "total_debt": 5856.1,
+  "cash": 1287.3,
+  "ttm_revenue": 30251.6,
+  "ttm_revenue_prior": 34186.9,
+  "ebit_margin": 0.0885,
+  "tax_rate": 0.25,
+  "da_pct": 0.0035,
+  "capex_pct": 0.0044,
+  "nwc_pct": 0.53,
+  "beta_u": 1.0375,
+  "rf": 0.0484,
+  "erp": 0.045,
+  "invested_capital": 26145.0
+}
+```
+
+The output JSON carries the fair value, margin of safety, WACC build,
+terminal-value share, implied RONIC, and the reverse-DCF screen verdict
+(`screen.verdict`, with the bound direction when there is no solution).
+`dcf_scenarios.py` takes a spec with bear/base/bull input overrides and
+returns the three values plus the 25/50/25 probability-weighted value.
+Inputs are the hard part, not the arithmetic: follow
+`skills/sec-filing-pull/SKILL.md` for where each number comes from, and
+never take filing figures from memory.
+
 ## Example
 
 `example/` holds a complete worked case (Lennar, Dec 16, 2026):

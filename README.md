@@ -105,7 +105,11 @@ rules for each input are in `methodology/methodology.md`):
   "da_pct": 0.0035,
   "capex_pct": 0.0044,
   "nwc_pct": 0.53,
+  "ttm_interest": 244.5,
+  "avg_total_debt": 5865.5,
+  "cod_market": 0.058,
   "beta_u": 1.0375,
+  "target_dv": 0.2623,
   "rf": 0.0484,
   "erp": 0.045,
   "invested_capital": 26145.0

@@ -51,7 +51,17 @@ git clone https://github.com/chungb96/dcf-model-package.git
 cd dcf-model-package
 ```
 
-### With an LLM agent
+### With an LLM agent (preferred)
+
+> **Warning:** the agent workflow is the preferred method. The manual
+> script below pulls what EDGAR tags cleanly, but filers stop tagging
+> lines, dimensionalize others, or report unclassified balance sheets —
+> the script flags those gaps rather than guessing, and a human has to
+> fill them from the filings. An agent following the skills handles the
+> fallbacks, cross-checks, and judgment calls (gated margins, share-count
+> triangulation, screen construction) that the manual path leaves to you.
+> Expect gaps and a rougher result without one.
+
 
 This package is designed to be run by an LLM agent with shell and web
 access (Claude Code, Codex, Muse, or similar). The two files in `skills/`

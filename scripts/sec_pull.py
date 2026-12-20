@@ -117,7 +117,12 @@ def ttm(ents):
         return None, None, [], "no full-year 10-K entry found"
     cur, pri = ytd_pair(ents, fy["end"])
     if cur is None or pri is None:
-        return fy["val"], None, [fy], "no interim pair; TTM = latest FY"
+        fys = sorted((e for e in ents if e.get("form") in ("10-K", "20-F")
+                      and days(e) and 330 <= days(e) <= 400),
+                     key=lambda e: e["end"])
+        prior_fy = fys[-2]["val"] if len(fys) >= 2 else None
+        return fy["val"], prior_fy, [fy], \
+            "no interim pair; TTM = latest FY, prior = previous FY"
     val = fy["val"] - pri["val"] + cur["val"]
     return val, fy["val"], [fy, pri, cur], \
         f"TTM = FY {fy['val']:,} - prior YTD {pri['val']:,} + YTD {cur['val']:,}"

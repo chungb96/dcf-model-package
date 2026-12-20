@@ -40,7 +40,7 @@
 
 - Use `scripts/dcf_scenarios.py` for bear, base and bull runs, with the base inputs plus stated scenario overrides, instead of ad hoc separate runs.
 
-### Methodology v1.5 inputs (standard and hypergrowth models)
+### Methodology inputs (standard and hypergrowth models)
 
 - Prefer the industry beta: run `scripts/beta_peers.py` with a peer set whose market debt and equity values come from filings and quotes, and pass the median unlevered beta as `beta_u`. Use the company regression beta only when no usable peer set exists, and state which source the run used.
 
@@ -76,7 +76,7 @@
 
 - Add the reverse DCF, the market implied five year growth rate at the current price, and set it against the base case and the company history.
 
-- Report the v1.5 diagnostics with the scenarios: the implied RONIC of the terminal value, the continuing value share of enterprise value (with the caveat stated when it exceeds 75 percent), the probability weighted fair value with its weights (default bear 25, base 50, bull 25), and the methodology version. When refreshing a report last run under v1.4 or earlier, dual-report the legacy-mode figure (tv_method gordon, midyear false) so the level shift is attributable.
+- Report the diagnostics with the scenarios: the implied RONIC of the terminal value, the continuing value share of enterprise value (with the caveat stated when it exceeds 75 percent), the probability weighted fair value with its weights (default bear 25, base 50, bull 25), and the methodology version.
 
 - Name the load bearing assumptions up front, covering valuation inputs, methodology choices, guardrail hits such as a WACC floor, and data approximations, and never bury an important assumption. Flag explicitly when the business model is changing (asset-light shift, mix change, pricing-model change), since the flat gated margin cannot express it.
 

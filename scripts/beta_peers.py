@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Industry beta helper — implements the Ch. 10 beta procedure of
-methodology/methodology.md v1.5 (P4).
+methodology/methodology.md.
 
 Usage: python3 beta_peers.py peers.json
   peers.json:
@@ -18,9 +18,9 @@ Usage: python3 beta_peers.py peers.json
 
 For each peer: monthly returns from Yahoo Finance adjusted closes over the
 window (SPY as the S&P 500 proxy), timestamp-aligned with SPY by inner join
-(v1.6.1: a missing bar can no longer silently shift a peer out of phase;
-peers with fewer than 36 overlapping monthly observations are skipped and
-flagged; net-cash peers are flagged when "cash" is supplied per peer),
+(a missing bar cannot silently shift a peer out of phase; peers with
+fewer than 36 overlapping monthly observations are skipped and flagged;
+net-cash peers are flagged when "cash" is supplied per peer),
 OLS beta vs SPY, unlever at the peer's own gross D/E:
 beta_u = beta_e / (1 + D/E).  Headline result is the MEDIAN
 unlevered beta across peers, relevered at the subject's target structure:

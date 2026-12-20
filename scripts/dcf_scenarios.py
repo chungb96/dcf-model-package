@@ -22,11 +22,10 @@ ronic, beta_u, target_dv). Prints a comparison table and JSON. Terminal
 growth stays at the methodology default 2.5% unless a scenario
 states a tg override (flagged in that run's notes).
 
-v1.5 (methodology.md v1.5, Ch. 8/11): also reports a probability-weighted
-fair value. Weights come from the spec's "weights" map or a per-scenario
+Also reports a probability-weighted fair value (methodology.md Ch. 8/11). Weights come from the spec's "weights" map or a per-scenario
 "weight" key; when neither is given and the scenarios are labeled
 Bear/Base/Bull, the default is 25% / 50% / 25%. Weights are normalized to
-sum to 1. Rows also carry the v1.5 diagnostics (continuing-value share,
+sum to 1. Rows also carry the diagnostics (continuing-value share,
 RONIC, EP identity-check gap) when the model produces them.
 """
 import json

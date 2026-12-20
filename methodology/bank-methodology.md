@@ -1,22 +1,6 @@
 # Bank & Financial Institution Valuation — Methodology v1.1
-Effective: 2026-10-09
 
 Reference framework: *Valuation* by McKinsey & Company.
-
-Changelog:
-- v1.1 (2026-10-09): independent audit fixes. The two models' terminals were
-  mutually inconsistent (identical explicit-period inputs produced a ~70% value
-  gap in a test case): both now transition to a single defined steady state
-  (payout* = 1 − g/ROTCE) so the blend's remaining gap reflects only
-  explicit-period differences. Explicit period rebuilt on clean-surplus
-  recursion (NI_t = ROTCE × TBV_{t−1}) instead of growing an undefined NI_0 —
-  this also fixes the "book compounds at the retention rate" wording error
-  (book compounds at g_s = ROTCE × retention). Added the missing per-share
-  bridge (diluted shares), the missing Price input, retention definition, flat-
-  ROTCE convention, CoE−g guardrail, reverse-DDM bisection bounds, input
-  discipline, units, and snapshot storage. Terminal documents the perpetual-
-  spread assumption as a deliberate simplification vs McKinsey's ROIC fade.
-- v1.0 (2026-10-09): initial version.
 
 ## Why not FCFF
 For a bank, debt is raw material, not financing — leverage is the business model.

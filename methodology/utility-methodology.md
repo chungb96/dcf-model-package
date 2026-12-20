@@ -1,23 +1,6 @@
 # Regulated Utility Valuation — Methodology v1.2
-Effective: 2026-12-16 (v1.1 effective 2026-10-09)
 
 Reference framework: *Valuation* by McKinsey & Company.
-
-Changelog:
-- v1.2 (2026-12-16): RI terminal value uses RI_6 = (allowed ROE − CoE) ×
-  TBV_5 (year-5 ending tangible book) instead of RI_5 × (1+g), which
-  understated TV whenever sustainable growth exceeded g (standard-methodology
-  v1.6.1 audit). DDM leg decoupling unchanged. EIX base blend $91.96 →
-  $92.35, PCG $24.31 → $24.89 on Dec 11 inputs.
-- v1.1 (2026-10-09): independent audit fixes. RI base aligned to tangible book
-  equity (ex-goodwill) for consistency with the bank methodology — goodwill is
-  not part of rate base; where regulated-segment equity is disclosed, prefer it.
-  (Note: the EIX report of 2026-10-07 used GAAP book equity; refresh it on the
-  next update.) Documented the Model 1/Model 2 path decoupling when the
-  min() dividend-growth cap binds (deliberate conservatism). Added: CoE−g
-  spread guardrail, reverse-DDM bisection bounds, retention definition,
-  per-share units statement, equity-issuance check, snapshot storage.
-- v1.0 (2026-10-09): initial version.
 
 ## Why not FCFF
 A regulated utility's value is created by **rate base × allowed ROE**, not by
@@ -81,8 +64,8 @@ Blended fair value = average of the two. (Same blend used in the EIX report.)
   (TBV_t = TBV_{t−1} × (1 + g_s)).
 - V_0 = TBV_0 + Σ_{t=1..5} RI_t / (1+CoE)^t + TV_RI / (1+CoE)^5,
   where TV_RI = RI_6 / (CoE − g) and RI_6 = (allowed ROE − CoE) × TBV_5
-  (year-5 ending tangible book; v1.6.1 fix — the prior RI_5 × (1+g) form
-  understated the terminal value whenever sustainable growth exceeded g).
+  (year-5 ending tangible book — growing RI_5 by g instead would
+  understate the terminal value whenever sustainable growth exceeds g).
   The DDM leg is NOT forced to a steady-state payout: the documented
   Model 1 / Model 2 decoupling above is deliberate and stays.
 - The excess-return spread here is narrow by design — it is a regulated return,

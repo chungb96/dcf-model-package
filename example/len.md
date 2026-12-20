@@ -3,7 +3,7 @@
 - **Data as of:** 2026-12-16 (latest filing: Q4/FY2026 8-K Exhibit 99.1, period ended Nov 30, 2026; **FY2026 10-K not yet filed** as of Dec 16, 2026 — expected late Jan 2027)
 - **Fiscal year ends:** Nov 30. CIK 0000920760 (LENNAR CORP /NEW).
 - **Next earnings:** Q1 FY2027 — estimated **mid-Mar 2027** (not company-confirmed). Q4 FY2026 conference call Thu Dec 17, 2026, 11:00 AM ET.
-- **Used by:** `valuations/len-report-2026-12-16.md` (methodology v1.6 standard DCF); prior reports `len-report-2026-10-13.md` (v1.4), `len-report-2026-10-07.md` (v1.2).
+- **Used by:** `valuations/len-report-2026-12-16.md` (standard DCF).
 
 ## Source filings
 
@@ -34,7 +34,7 @@ FY2023–2025 annuals as presented in the FY2025 10-K comparatives; FY2026 from 
 
 Q4 FY2026: revenue $7,646.1M; EBT $12.8M; net earnings $14.0M / $0.06 per diluted share ($0.79 ex $66M tech-investment MTM losses + $163M inventory impairments); deliveries 19,448 (−16% YoY), ASP $378K; new orders 15,954 (−20%); backlog 13,363 homes / $4,747M; home-sales gross margin 12.2% (14.4% ex-impairments); SG&A 10.1% of home-sales revenue. FY2026: deliveries 77,670 (−6%), orders 77,097 (−8%), gross margin 14.7% (15.6% ex $263M impairments). Guidance: Q1 FY2027 ~16,000 orders, ~15,500 deliveries, ASP ~$350K, gross margin ~11%, SG&A ~11%, FS operating earnings ~$70M; FY2027 deliveries planned ~70,000.
 
-**TTM = FY2026** (year ended Nov 30, 2026): revenue **30,251.6**; prior TTM FY2025 **34,186.9** → raw growth **−11.51%** (g1 clamped to −5%). 3-yr avg EBIT margin FY2024–2026 **8.85%**; TTM margin 3.69% fails v1.6 persistence gate → base margin 8.85%.
+**TTM = FY2026** (year ended Nov 30, 2026): revenue **30,251.6**; prior TTM FY2025 **34,186.9** → raw growth **−11.51%** (g1 clamped to −5%). 3-yr avg EBIT margin FY2024–2026 **8.85%**; TTM margin 3.69% fails the persistence gate → base margin 8.85%.
 
 ## Interest (capitalized — see quirks)
 

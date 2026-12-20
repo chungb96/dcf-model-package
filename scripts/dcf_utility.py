@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Utility DDM + residual income — implements methodology/utility-methodology.md v1.2.
+"""Utility DDM + residual income — implements methodology/utility-methodology.md.
 
 Usage: python3 dcf_utility.py inputs.json
   inputs.json keys (USD per share unless noted):
@@ -47,8 +47,8 @@ def run(inp):
     for _ in range(5):
         ris.append((allowed_roe - coe) * tbv)
         tbv = tbv * (1 + gs)
-    # RI_6 on year-5 ending TBV (v1.6.1 fix: growing RI_5 by TG understated
-    # the terminal value whenever sustainable growth exceeded TG). The DDM
+    # RI_6 on year-5 ending TBV (growing RI_5 by TG would understate the
+    # terminal value whenever sustainable growth exceeded TG). The DDM
     # leg keeps its documented decoupling — no steady-state payout forcing.
     ri_6 = (allowed_roe - coe) * tbv
     tv_ri = ri_6 / (coe - TG)

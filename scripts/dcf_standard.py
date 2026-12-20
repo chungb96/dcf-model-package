@@ -18,18 +18,17 @@ Usage: python3 dcf_standard.py inputs.json
            history leg of the screen is voided, verdict rests on base path),
     hist_anchor_void_reason (optional str, stated in the output notes)
 
-  v1.5 additions (all optional; defaults implement v1.5, set the legacy
-  values to reproduce a v1.4 run exactly):
-    tv_method: "kvd" (default) | "gordon" (v1.4 terminal value)
+  Further optional inputs:
+    tv_method: "kvd" (default) | "gordon" (Gordon terminal value)
     ronic: perpetuity return on new invested capital for the KVD terminal
-           value. Defaults (methodology v1.5 §2.5): with invested_capital
+           value. Defaults (methodology §2.5): with invested_capital
            supplied, halfway fade from current ROIC to WACC; otherwise the
            Gordon-implied RONIC, at which KVD == Gordon — the terminal
            value then moves only when a RONIC is actually stated.
     midyear: true (default) | false — mid-year discounting adjustment
              multiplies EV by (1+WACC)^0.5 (Ch. 11).
     target_dv: target debt/value weight for WACC (Ch. 10). Default:
-             current market-cap/book-debt weights (v1.4).
+             current market-cap/book-debt weights.
     beta_u: industry median UNLEVERED beta (Ch. 10). If given, the levered
              beta is beta_u * (1 + D/E) at the target structure (or the
              current structure if target_dv is absent) and overrides beta.
@@ -40,11 +39,8 @@ Usage: python3 dcf_standard.py inputs.json
              reorganization). Enables ROIC outputs and the economic-profit
              identity cross-check (App. B): EV must equal IC + PV(EP).
 
-  v1.6 addition:
-    wacc_floor: lower bound of the WACC guardrail (default 0.06, set by
-           the v1.6 design decision of 2026-12-02; the 15% cap is unchanged).
-           Methodology v1.6 §0/§2.4. Pass wacc_floor: 0.07 explicitly to
-           reproduce v1.5.x runs exactly.
+    wacc_floor: lower bound of the WACC guardrail (default 0.06; the 15%
+           cap is fixed). Methodology §0/§2.4.
 
 Prints a JSON result to stdout.
 """
@@ -88,7 +84,7 @@ def run(inp):
     g1 = clamp(rev0 / inp["ttm_revenue_prior"] - 1, -0.05, 0.15)
     g_rates = [g1 + t * (tg - g1) / 4 for t in range(5)]
 
-    # 2.3 FCFF build (track revenue and NOPAT paths for v1.5 diagnostics)
+    # 2.3 FCFF build (track revenue and NOPAT paths for diagnostics)
     rev, fcffs, nopats = rev0, [], []
     for gt in g_rates:
         rev_prev, rev = rev, rev * (1 + gt)
@@ -102,7 +98,7 @@ def run(inp):
 
     # 2.4 WACC, bounded [wacc_floor (input, default 6%), 15%]
     market_cap = price * shares_m
-    # --- beta (P4): industry unlevered beta, relevered, beats company beta
+    # --- beta: industry unlevered beta, relevered, beats company beta
     if "target_dv" in inp:
         w_d = float(inp["target_dv"])
         w_e = 1.0 - w_d
@@ -113,7 +109,7 @@ def run(inp):
         w_d = total_debt / V0 if V0 else 0.0
         w_e = market_cap / V0 if V0 else 1.0
         de_for_beta = total_debt / market_cap if market_cap else 0.0
-        weights_source = "current market cap / book debt (v1.4 weights)"
+        weights_source = "current market cap / book debt (market-value weights)"
     if "beta_u" in inp:
         beta = float(inp["beta_u"]) * (1 + de_for_beta)
         beta_source = (f"industry median unlevered beta {inp['beta_u']}, "
@@ -167,15 +163,15 @@ def run(inp):
         implied_ronic = None
         notes.append("Gordon-implied reinvestment rate <= 1% — implied RONIC "
                      "not meaningful (terminal FCFF >= NOPAT)")
-    # RONIC selection (P3). An explicitly supplied RONIC always governs.
-    # Otherwise the default follows methodology v1.5 §2.5: with invested
+    # RONIC selection. An explicitly supplied RONIC always governs.
+    # Otherwise the default follows methodology §2.5: with invested
     # capital available, fade halfway from current ROIC toward WACC; with
     # no invested capital, use the Gordon-implied RONIC itself — at that
     # RONIC the KVD and Gordon forms are identical, so the terminal value
     # only moves when a RONIC assumption is actually stated.
     # Normalized base NOPAT uses the gated ebit_margin, which may be the
     # 3-year average rather than the TTM margin — label it as such, not
-    # "TTM ROIC" (v1.6.1 audit fix).
+    # "TTM ROIC".
     normalized_nopat = rev0 * ebit_margin * (1 - tax)
     normalized_base_roic = (normalized_nopat / float(inp["invested_capital"])
                             if inp.get("invested_capital") else None)
@@ -227,7 +223,7 @@ def run(inp):
     else:
         tv = fcff6_gordon / (wacc - tg)
         tv_method_used = "gordon"
-        notes.append("terminal value: Gordon form (v1.4 reproduction)")
+        notes.append("terminal value: Gordon form (Gordon-TV reproduction)")
 
     pv_fcff = sum(f / (1 + wacc) ** (t + 1) for t, f in enumerate(fcffs))
     pv_tv = tv / (1 + wacc) ** 5
@@ -337,9 +333,9 @@ def run(inp):
                          "endpoint (sign-crossing history has no CAGR)")
 
     # 3. reverse DCF: bisection on g* in [-10%, +40%] to $0.01/share.
-    # Held at the v1.4 construction (Gordon terminal, end-of-year
-    # discounting) so the implied-growth series stays comparable across
-    # methodology versions — documented in methodology.md v1.5 §3.
+    # Deliberately simpler than the headline model (Gordon terminal,
+    # end-of-year discounting) so the implied-growth series stays
+    # comparable across runs — documented in methodology.md §3.
     implied = None
     no_solution_bound = None
     if fcff_0:
@@ -388,7 +384,7 @@ def run(inp):
     else:
         notes.append("fcff_0 not given — reverse DCF skipped")
 
-    # §3.1 screen verdict, mechanical (v1.6.1): each leg reported separately;
+    # §3.1 screen verdict, mechanical: each leg reported separately;
     # voiding the history anchor is a stated input, never inferred here.
     hist_void = bool(inp.get("hist_anchor_void", False))
     hist_cagr = out.get("hist_3y_fcff_cagr")

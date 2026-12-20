@@ -20,14 +20,14 @@ Usage: python3 dcf_hypergrowth.py inputs.json
   and tg (terminal growth, default 0.025, flagged when changed).
 
   Stage 1: fcf_t = fcf_{t-1} * (1 + g_t) for each rate in stage1_growth.
-  Terminal value at end of stage 1 (v1.5):
+  Terminal value at end of stage 1:
     - if the caller supplies BOTH nopat_terminal (NOPAT in the first
       terminal year, $M) and ronic: key value driver formula
       TV = NOPAT * (1 - g/RONIC) / (WACC - g);
     - otherwise the Gordon form TV = fcf_n * 1.025 / (WACC - 0.025), with
       the implied RONIC reported when nopat_terminal is supplied.
-  Mid-year discounting (v1.5) applies by default; set "midyear": false to
-  reproduce a v1.4 run. EV = PV(stage-1 FCFFs) + PV(TV), discounted at WACC.
+  Mid-year discounting applies by default; set "midyear": false to turn
+  it off. EV = PV(stage-1 FCFFs) + PV(TV), discounted at WACC.
   Equity = EV - total_debt + cash. Fair value = equity / diluted shares.
 Prints a JSON result to stdout.
 """
@@ -76,7 +76,7 @@ def run(inp):
         f = f * (1 + gt)
         fcffs.append(f)
 
-    # Terminal value (v1.5: KVD when NOPAT + RONIC are supplied)
+    # Terminal value (KVD when NOPAT + RONIC are supplied)
     nopat_t = inp.get("nopat_terminal")
     ronic = inp.get("ronic")
     implied_ronic = None
@@ -101,7 +101,7 @@ def run(inp):
                          "implied RONIC reported")
         elif not nopat_t:
             notes.append("no nopat_terminal/ronic — Gordon TV (supply both "
-                         "for the v1.5 key value driver TV)")
+                         "for the key value driver TV)")
 
     def value(fcfs, tvx):
         pv_f = sum(f_ / (1 + wacc) ** (t + 1) for t, f_ in enumerate(fcfs))
@@ -162,8 +162,8 @@ def run(inp):
             ff = ff * (1 + gt)
             fs.append(ff)
         if tv_method == "kvd":
-            # Scale terminal NOPAT with the stage-1 endpoint (v1.6.1 fix:
-            # holding it fixed froze 70-85% of EV and distorted the scalar).
+            # Scale terminal NOPAT with the stage-1 endpoint: holding it
+            # fixed would freeze most of EV and distort the scalar.
             scale = fs[-1] / fcffs[-1] if fcffs[-1] > 0 else 1.0
             tvx = float(nopat_t) * scale * (1 - tg / ronic) / (wacc - tg)
         else:
@@ -203,7 +203,7 @@ def run(inp):
         out["implied_stage1_scalar"] = scalar
         out["implied_stage1_growth"] = [scalar * gt for gt in g]
     out["reverse_no_solution_bound"] = no_solution_bound
-    # §3.1 screen verdict, mechanical (v1.6.1): scalar <= 1.00x passes.
+    # §3.1 screen verdict, mechanical: scalar <= 1.00x passes.
     if scalar is None and no_solution_bound == "below_lower":
         verdict = "pass-below-floor"
     elif scalar is None:

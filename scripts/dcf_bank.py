@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bank DDM + residual income — implements methodology/bank-methodology.md v1.1.
+"""Bank DDM + residual income — implements methodology/bank-methodology.md.
 
 Usage: python3 dcf_bank.py inputs.json
   inputs.json keys (USD millions unless noted):

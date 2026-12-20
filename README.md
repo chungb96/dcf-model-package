@@ -18,8 +18,8 @@ plus a reverse DCF, never a buy/sell recommendation.
    company IR page, then an aggregator (flagged as such).
 
 2. **Apply the methodology** — `methodology/`
-   - `methodology.md` — standard DCF + reverse DCF, v1.6.1 (effective
-     2026-12-16): gated-TTM margins, 6% WACC floor, 4.5% equity risk
+   - `methodology.md` — standard DCF + reverse DCF (v1.6.1):
+     gated-TTM margins, 6% WACC floor, 4.5% equity risk
      premium, FRED DGS10 risk-free rate, 2.5% terminal growth, 25/50/25
      bear/base/bull weights.
    - `bank-methodology.md` — banks/insurers (dividend discount instead of

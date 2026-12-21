@@ -40,6 +40,9 @@ DEFAULT_WEIGHTS = {"bear": 0.25, "base": 0.50, "bull": 0.25}
 
 def main():
     toks       = sys.argv[1:]
+    if "-h" in toks or "--help" in toks:
+        print(__doc__)
+        sys.exit(0)
     model_flag = None
     out_path   = None
     json_only  = False

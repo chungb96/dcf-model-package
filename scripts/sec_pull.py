@@ -59,7 +59,16 @@ def get(url):
 
 
 def resolve_cik(ticker):
-    data = get("https://www.sec.gov/files/company_tickers.json")
+    try:
+        data = get("https://www.sec.gov/files/company_tickers.json")
+    except urllib.error.HTTPError as e:
+        raise SystemExit(
+            f"EDGAR company list request failed: HTTP {e.code} {e.reason} — "
+            f"set SEC_USER_AGENT=\"Your Name you@example.com\" (SEC requires "
+            f"contact info in User-Agent)")
+    except urllib.error.URLError as e:
+        raise SystemExit(f"EDGAR company list request failed: {e.reason} — "
+                         f"network error")
     for row in data.values():
         if row["ticker"].upper() == ticker.upper():
             return row["cik_str"], row["title"]
@@ -293,6 +302,9 @@ def pull_debt_current(cik, ref_end):
 def main():
     if len(sys.argv) < 2:
         raise SystemExit(__doc__)
+    if "-h" in sys.argv[1:] or "--help" in sys.argv[1:]:
+        print(__doc__)
+        sys.exit(0)
     ticker   = sys.argv[1].upper()
     out_path = None
     if "--out" in sys.argv:
@@ -537,22 +549,20 @@ def main():
                                      + vals["debt_noncurrent"]) / m
             debt_complete_current = True
     elif have_cur or have_non:
+        side = "current" if have_cur else "noncurrent"
+        end  = dc_end if have_cur else dn_end
         if (have_cur and dc_stale) or (have_non and dn_stale):
             report["total_debt"] = (
-                f"WARNING: only {'current' if have_cur else 'noncurrent'} "
-                f"debt found and its period_end "
-                f"({dc_end if have_cur else dn_end}) != balance_sheet "
-                f"({bs_ref_end}) — total_debt omitted from draft; supply "
-                f"manually"
+                f"WARNING: only {side} debt found and its period_end ({end}) "
+                f"!= balance_sheet ({bs_ref_end}) — total_debt omitted from "
+                f"draft; supply manually"
             )
         else:
-            draft["total_debt"] = (vals["debt_current"] if have_cur
-                                   else vals["debt_noncurrent"]) / m
             report["total_debt"] = (
-                "WARNING: only "
-                + ("current" if have_cur else "noncurrent")
-                + " debt found — total_debt in the draft excludes the missing "
-                  "half; supply it manually")
+                f"WARNING: only {side} debt found — total_debt omitted from "
+                f"draft to avoid understating leverage; supply full "
+                f"short-term + long-term debt manually"
+            )
     else:
         report["total_debt"] = ("TAG NOT FOUND - total_debt omitted from "
                                 "draft; supply manually, do not assume 0")
@@ -562,11 +572,11 @@ def main():
         draft["shares_m"] = vals["shares"] / m
 
     # avg_total_debt and invested_capital (P0.6) when debt is complete/current
-    if debt_complete_current and bs_ref_end:
-        eq_ok   = (vals.get("equity") is not None
+    eq_ok   = bool(bs_ref_end and vals.get("equity") is not None
                    and bs_ends.get("equity") == bs_ref_end)
-        cash_ok = (vals.get("cash") is not None
+    cash_ok = bool(bs_ref_end and vals.get("cash") is not None
                    and bs_ends.get("cash") == bs_ref_end)
+    if debt_complete_current and bs_ref_end:
         if eq_ok and cash_ok:
             ic = vals["equity"] + vals["debt_current"] + vals["debt_noncurrent"] - vals["cash"]
             draft["invested_capital"] = ic / m
@@ -595,6 +605,14 @@ def main():
                 "current_end": bs_ref_end,
                 "basis":       "average of prior-year and current-period total debt",
             }
+    elif eq_ok and cash_ok:
+        report["invested_capital"] = (
+            f"WARNING: invested_capital omitted because total_debt is missing "
+            f"— supply equity + total_debt - cash "
+            f"(= {vals['equity'] / m:,.1f} + total_debt - "
+            f"{vals['cash'] / m:,.1f} $M as of {bs_ref_end}) to enable "
+            f"ROIC/KVD terminal value"
+        )
 
     # Operating NWC / revenue (P0.1 + P0.6): 3-year annual average when
     # balance-sheet history covers the last 3 FYs, else latest quarter.
@@ -602,15 +620,18 @@ def main():
     cl_m = bs_hist.get("liabilities_current", {})
     cs_m = bs_hist.get("cash", {})
     dc_m = bs_hist.get("debt_current", {})
+
+    def nwc_at(d):
+        if d in ca_m and d in cl_m and d in cs_m and d in dc_m:
+            return (ca_m[d] - cs_m[d]) - (cl_m[d] - dc_m[d])
+        return None
+
     nwc_yrs = sorted(
         d for d in rev_fys
-        if d in ca_m and d in cl_m and d in cs_m and d in dc_m and rev_fys[d]
+        if nwc_at(d) is not None and rev_fys[d]
     )
     if nwc_yrs:
-        annual_nwc_pcts = {
-            d: ((ca_m[d] - cs_m[d]) - (cl_m[d] - dc_m[d])) / rev_fys[d]
-            for d in nwc_yrs
-        }
+        annual_nwc_pcts = {d: nwc_at(d) / rev_fys[d] for d in nwc_yrs}
         avg_nwc_pct = sum(annual_nwc_pcts.values()) / len(annual_nwc_pcts)
         draft["nwc_pct"] = avg_nwc_pct
         report["nwc_pct"] = {
@@ -628,6 +649,55 @@ def main():
                - (vals["liabilities_current"] - (dc_for_nwc or 0)))
         if vals.get("revenue"):
             draft["nwc_pct"] = nwc / vals["revenue"]
+
+    # TTM component FCFF (fcff_0) and 3-yr historical component FCFF (hist_fcff)
+    # to enable the reverse DCF screen automatically in the manual flow.
+    tax_r = draft["tax_rate"]
+    if (bs_ref_end and nwc_at(bs_ref_end) is not None
+            and vals.get("ebit") is not None
+            and vals.get("da") is not None
+            and vals.get("capex") is not None):
+        ref_dt = date.fromisoformat(bs_ref_end)
+        nwc_prior_dates = [
+            d for d in (set(ca_m) & set(cl_m) & set(cs_m) & set(dc_m))
+            if 345 <= (ref_dt - date.fromisoformat(d)).days <= 385
+        ]
+        if nwc_prior_dates:
+            p_end    = max(nwc_prior_dates)
+            dnwc_ttm = nwc_at(bs_ref_end) - nwc_at(p_end)
+            fcff0    = (vals["ebit"] * (1 - tax_r)
+                        + vals["da"] - vals["capex"] - dnwc_ttm)
+            draft["fcff_0"] = round(fcff0 / m, 1)
+            report["fcff_0"] = {
+                "usd":        round(fcff0, 1),
+                "basis":      f"TTM component FCFF (NOPAT@{tax_r:.0%} + D&A "
+                              f"- Capex - dNWC from {p_end} to {bs_ref_end})",
+                "dnwc_usd":   dnwc_ttm,
+            }
+    eb_fys = flow_fys.get("ebit", {})
+    da_fys = flow_fys.get("da", {})
+    cx_fys = flow_fys.get("capex", {})
+    all_nwc_dates = set(ca_m) & set(cl_m) & set(cs_m) & set(dc_m)
+    hist_rows = []
+    for fy_end in sorted(rev_fys):
+        if (fy_end in eb_fys and fy_end in da_fys and fy_end in cx_fys
+                and nwc_at(fy_end) is not None):
+            fy_dt = date.fromisoformat(fy_end)
+            p_fys = [d for d in all_nwc_dates
+                     if 345 <= (fy_dt - date.fromisoformat(d)).days <= 385]
+            if p_fys:
+                p_fy   = max(p_fys)
+                dnwc_y = nwc_at(fy_end) - nwc_at(p_fy)
+                fcff_y = (eb_fys[fy_end] * (1 - tax_r)
+                          + da_fys[fy_end] - cx_fys[fy_end] - dnwc_y)
+                hist_rows.append((fy_end, round(fcff_y / m, 1)))
+    if len(hist_rows) == 3:
+        draft["hist_fcff"] = [v for _, v in hist_rows]
+        report["hist_fcff"] = {
+            "basis":  f"3-yr annual component FCFF (NOPAT@{tax_r:.0%} + D&A "
+                      f"- Capex - dNWC)",
+            "values": {d: v for d, v in hist_rows},
+        }
 
     result = {"draft_inputs": draft, "sources": report}
     text   = json.dumps(result, indent=2, allow_nan=False)

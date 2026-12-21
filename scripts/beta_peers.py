@@ -166,6 +166,9 @@ def run(inp):
 
 if __name__ == "__main__":
     toks     = sys.argv[1:]
+    if "-h" in toks or "--help" in toks:
+        print(__doc__)
+        sys.exit(0)
     out_path = None
     if "--out" in toks:
         i = toks.index("--out")

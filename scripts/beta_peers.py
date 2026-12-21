@@ -165,6 +165,23 @@ def run(inp):
 
 
 if __name__ == "__main__":
-    with open(sys.argv[1]) as f:
+    toks     = sys.argv[1:]
+    out_path = None
+    if "--out" in toks:
+        i = toks.index("--out")
+        if i + 1 >= len(toks):
+            raise SystemExit("usage: python3 beta_peers.py peers.json "
+                             "[--out output.json]")
+        out_path = toks[i + 1]
+        toks     = toks[:i] + toks[i + 2:]
+    if len(toks) != 1:
+        raise SystemExit("usage: python3 beta_peers.py peers.json "
+                         "[--out output.json]")
+    with open(toks[0]) as f:
         inp = json.load(f)
-    print(json.dumps(run(inp), indent=2))
+    text = json.dumps(run(inp), indent=2, allow_nan=False)
+    if out_path:
+        with open(out_path, "w") as f:
+            f.write(text)
+        print(f"wrote {out_path}", file=sys.stderr)
+    print(text)

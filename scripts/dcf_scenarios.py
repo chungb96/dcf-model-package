@@ -29,6 +29,7 @@ sum to 1. Rows also carry the diagnostics (continuing-value share,
 RONIC, EP identity-check gap) when the model produces them.
 """
 import json
+import os
 import sys
 
 from dcf_standard import run as run_standard
@@ -40,6 +41,11 @@ DEFAULT_WEIGHTS = {"bear": 0.25, "base": 0.50, "bull": 0.25}
 def main():
     toks       = sys.argv[1:]
     model_flag = None
+    out_path   = None
+    json_only  = False
+    if "--json" in toks:
+        json_only = True
+        toks = [t for t in toks if t != "--json"]
     if "--model" in toks:
         i = toks.index("--model")
         if i + 1 >= len(toks):
@@ -48,10 +54,18 @@ def main():
             sys.exit(2)
         model_flag = toks[i + 1]
         toks       = toks[:i] + toks[i + 2:]
+    if "--out" in toks:
+        i = toks.index("--out")
+        if i + 1 >= len(toks):
+            print("error: --out requires a file path", file=sys.stderr)
+            sys.exit(2)
+        out_path = toks[i + 1]
+        toks     = toks[:i] + toks[i + 2:]
     if len(toks) != 1:
-        print(__doc__)
+        print(__doc__, file=sys.stderr)
         sys.exit(1)
-    with open(toks[0]) as f:
+    spec_path = toks[0]
+    with open(spec_path) as f:
         spec = json.load(f)
     model = model_flag or spec.get("model", "standard")
     if model not in ("standard", "hypergrowth"):
@@ -59,7 +73,13 @@ def main():
               f"'standard' or 'hypergrowth'", file=sys.stderr)
         sys.exit(2)
     run = run_hypergrowth if model == "hypergrowth" else run_standard
-    with open(spec["base_inputs"]) as f:
+    base_path = spec["base_inputs"]
+    if not os.path.isabs(base_path):
+        rel_to_spec = os.path.join(os.path.dirname(os.path.abspath(spec_path)),
+                                   base_path)
+        if os.path.exists(rel_to_spec):
+            base_path = rel_to_spec
+    with open(base_path) as f:
         base = json.load(f)
 
     spec_weights = {k.lower(): float(v)
@@ -92,30 +112,41 @@ def main():
             row["weight"] = float(w)
         rows.append(row)
 
-    print(f"{'Scenario':<10} {'WACC':>7} {'Fair value':>11} "
-          f"{'Upside':>8} {'MoS':>8}  Changed inputs")
-    for r in rows:
-        chg = ", ".join(f"{k}={v}" for k, v in r["overrides"].items()) or "(base)"
-        print(f"{r['label']:<10} {r['wacc'] * 100:>6.2f}%"
-              f" {r['fair_value']:>11.2f}"
-              f" {r['upside_pct'] * 100:>+7.1f}%"
-              f" {(r['margin_of_safety_pct'] * 100
-                   if r['margin_of_safety_pct'] is not None
-                   else float('nan')):>+7.1f}%  {chg}")
-
     weighted = None
+    norm_weights = None
     if rows and all("weight" in r for r in rows):
         tot = sum(r["weight"] for r in rows)
         if tot > 0:
             weighted = sum(r["weight"] * r["fair_value"] for r in rows) / tot
-            wdesc    = ", ".join(f"{r['label']} {r['weight'] / tot:.0%}"
-                              for r in rows)
-            print(f"\nProbability-weighted fair value ({wdesc}): ${weighted:,.2f}")
+            norm_weights = {r["label"]: round(r["weight"] / tot, 4)
+                            for r in rows}
 
-    print()
-    print(json.dumps(rows, indent=2, allow_nan=False))
+    if not json_only:
+        print(f"{'Scenario':<10} {'WACC':>7} {'Fair value':>11} "
+              f"{'Upside':>8} {'MoS':>8}  Changed inputs", file=sys.stderr)
+        for r in rows:
+            chg = ", ".join(f"{k}={v}" for k, v in r["overrides"].items()) or "(base)"
+            print(f"{r['label']:<10} {r['wacc'] * 100:>6.2f}%"
+                  f" {r['fair_value']:>11.2f}"
+                  f" {r['upside_pct'] * 100:>+7.1f}%"
+                  f" {(r['margin_of_safety_pct'] * 100
+                       if r['margin_of_safety_pct'] is not None
+                       else float('nan')):>+7.1f}%  {chg}", file=sys.stderr)
+        if weighted is not None:
+            wdesc = ", ".join(f"{k} {v:.0%}" for k, v in norm_weights.items())
+            print(f"\nProbability-weighted fair value ({wdesc}): "
+                  f"${weighted:,.2f}", file=sys.stderr)
+
+    payload = {"scenarios": rows}
     if weighted is not None:
-        print(json.dumps({"weighted_fair_value": round(weighted, 2)}, indent=2))
+        payload["weighted_fair_value"] = round(weighted, 2)
+        payload["weights"] = norm_weights
+    text = json.dumps(payload, indent=2, allow_nan=False)
+    if out_path:
+        with open(out_path, "w") as f:
+            f.write(text)
+        print(f"wrote {out_path}", file=sys.stderr)
+    print(text)
 
 
 if __name__ == "__main__":

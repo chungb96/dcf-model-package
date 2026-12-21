@@ -42,7 +42,7 @@
 
 ### Methodology inputs (standard and hypergrowth models)
 
-- Prefer the industry beta: run `scripts/beta_peers.py` with a peer set whose market debt and equity values come from filings and quotes, and pass the median unlevered beta as `beta_u`. Use the company regression beta only when no usable peer set exists, and state which source the run used.
+- Prefer the industry beta: run `scripts/beta_peers.py` with a peer set whose market debt and equity values come from filings and quotes, and pass the median unlevered beta as `beta_u`. Verify the `period_end` date of every peer's debt and share-count XBRL tags before unlevering — legacy/telecom filers frequently leave deprecated tags (`LongTermDebtNoncurrent`, `EntityCommonStockSharesOutstanding`) stale from prior years; fall back to `LongTermDebtAndCapitalLeaseObligations` or the latest 10-Q balance sheet and latest-quarter diluted WASO rather than feeding stale balances into `beta_peers.py`. Use the company regression beta only when no usable peer set exists, and state which source the run used.
 
 - Set `target_dv` for the WACC weights when a target structure can be stated, and record its basis (current structure, peer median, or management policy) in the report.
 
@@ -50,7 +50,7 @@
 
 - Set RONIC explicitly per scenario: bear at WACC, base as a fade from current ROIC toward WACC, bull held near current ROIC. If a run flags the key value driver formula as inapplicable (non-positive terminal net investment), carry that flag into the report as a load bearing note rather than forcing a RONIC.
 
-- Pass `cod_market` (yield to maturity or rating spread) when debt is material, at least 10 percent of market cap plus debt.
+- Pass `cod_market` (yield to maturity or rating spread) when debt is material, at least 10 percent of market cap plus debt. When fetching multiple FRED CSV series (such as `DGS10` for the risk-free rate and corporate bond yield series like `BAMLC0A4CBBBEY` for `cod_market`), fetch them sequentially with a descriptive `User-Agent` (and a brief retry delay on 403) because concurrent requests to `fred.stlouisfed.org/graph/fredgraph.csv` can trigger Akamai rate-limit blocks.
 
 - For the hypergrowth model, supply `nopat_terminal` and `ronic` together to use the key value driver terminal value; otherwise it keeps the Gordon form and reports the implied RONIC when `nopat_terminal` is given.
 

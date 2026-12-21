@@ -134,21 +134,35 @@ def ytd_pair(ents, fy_end):
 
 def ttm(ents):
     """Return (ttm_value, prior_ttm_value, source_entries, note)."""
-    fy = latest_fy(ents)
-    if fy is None:
+    fys = sorted((e for e in ents if e.get("form") in ("10-K", "20-F")
+                  and days(e) and 330 <= days(e) <= 400),
+                 key=lambda e: e["end"])
+    if not fys:
         return None, None, [], "no full-year 10-K entry found"
+    fy       = fys[-1]
+    prior_fy = fys[-2] if len(fys) >= 2 else None
     cur, pri = ytd_pair(ents, fy["end"])
     if cur is None or pri is None:
-        fys = sorted((e for e in ents if e.get("form") in ("10-K", "20-F")
-                      and days(e) and 330 <= days(e) <= 400),
-                     key=lambda e: e["end"])
-        prior_fy = fys[-2]["val"] if len(fys) >= 2 else None
-        return (fy["val"], prior_fy, [fy],
+        return (fy["val"], prior_fy["val"] if prior_fy else None, [fy],
                 "no interim pair; TTM = latest FY, prior = previous FY")
     val = fy["val"] - pri["val"] + cur["val"]
-    return (val, fy["val"], [fy, pri, cur],
+    # True prior TTM = prior_fy - 2yr-prior YTD + prior YTD (same length as cur)
+    prior_val  = fy["val"]
+    prior_note = " (prior TTM unavailable - fell back to latest FY)"
+    if prior_fy is not None:
+        pri2_cands = [e for e in ents if days(e)
+                      and abs(days(e) - days(cur)) <= 10
+                      and e["end"] < pri["end"]
+                      and e["end"] <= prior_fy["end"]]
+        pri2 = max(pri2_cands, key=lambda e: e["end"]) if pri2_cands else None
+        if pri2 is not None:
+            prior_val  = prior_fy["val"] - pri2["val"] + pri["val"]
+            prior_note = (f"; prior TTM = FY {prior_fy['val']:,} "
+                          f"- 2yr-prior YTD {pri2['val']:,} "
+                          f"+ prior YTD {pri['val']:,}")
+    return (val, prior_val, [fy, pri, cur],
             f"TTM = FY {fy['val']:,} - prior YTD {pri['val']:,} "
-            f"+ YTD {cur['val']:,}")
+            f"+ YTD {cur['val']:,}{prior_note}")
 
 
 def latest_instant(ents):
@@ -269,7 +283,8 @@ def main():
                        ref_end=ref_end, flow=False)
     shares_ents = entries(concept(cik, SHARE_TAGS[0]))
 
-    report, vals = {}, {}
+    report, vals, bs_ends = {}, {}, {}
+    interest_tag = None
     for key, (tag, ents) in flows.items():
         if tag is None:
             report[key] = "TAG NOT FOUND - supply manually, do not estimate"
@@ -282,9 +297,11 @@ def main():
         vals[key], vals[key + "_prior"] = val, prior
         report[key] = {"tag": tag, "ttm_usd": val, "note": note,
                        "sources": [src(e, tag) for e in srcs]}
-        if key == "interest" and tag == "InterestIncomeExpenseNonoperatingNet":
-            report[key]["warning"] = ("NET interest tag - understates cost "
-                                      "of debt; flag in your report")
+        if key == "interest":
+            interest_tag = tag
+            if tag == "InterestIncomeExpenseNonoperatingNet":
+                report[key]["warning"] = ("NET interest tag - understates cost "
+                                          "of debt; flag in your report")
     for key, (tag, ents) in bs.items():
         if tag and tag.startswith("STALE:"):
             report[key] = (f"STALE TAG {tag[6:]} (last period ends {ents}) - "
@@ -294,11 +311,41 @@ def main():
         if e is None:
             report[key] = "TAG NOT FOUND - supply manually, do not estimate"
             continue
-        vals[key]   = e["val"]
-        report[key] = {"tag": tag, "usd": e["val"], "source": src(e, tag)}
+        vals[key]    = e["val"]
+        bs_ends[key] = e["end"]
+        report[key]  = {"tag": tag, "usd": e["val"], "source": src(e, tag)}
     debt_cur, report["debt_current"] = pull_debt_current(cik, ref_end)
     if debt_cur is not None:
         vals["debt_current"] = debt_cur
+        dc_rep = report["debt_current"]
+        if isinstance(dc_rep, dict):
+            if "source" in dc_rep:
+                bs_ends["debt_current"] = dc_rep["source"]["period_end"]
+            elif dc_rep.get("sources"):
+                dc_dates = sorted({s["period_end"] for s in dc_rep["sources"]})
+                bs_ends["debt_current"] = dc_dates[-1]
+                if len(dc_dates) > 1:
+                    dc_rep["warning"] = (
+                        f"MIXED PERIODS across current-debt components "
+                        f"({', '.join(dc_dates)}) — verify against 10-Q/10-K"
+                    )
+
+    # Check balance-sheet items against latest core balance-sheet date so a
+    # dimensionalized 10-Q tag (e.g. LongTermDebtNoncurrent) cannot silently
+    # carry forward a stale prior-FY balance.
+    core_bs_dates = [bs_ends[k] for k in ("assets_current",
+                                          "liabilities_current",
+                                          "cash", "equity")
+                     if k in bs_ends]
+    bs_ref_end = max(core_bs_dates) if core_bs_dates else None
+    if bs_ref_end:
+        for key, end in bs_ends.items():
+            if end != bs_ref_end and isinstance(report.get(key), dict):
+                msg = (f"STALE / PERIOD MISMATCH: period_end {end} != latest "
+                       f"balance sheet {bs_ref_end} — check 10-Q R-file / "
+                       f"balance sheet (tag may be dimensionalized)")
+                prev = report[key].get("warning")
+                report[key]["warning"] = f"{prev}; {msg}" if prev else msg
 
     sh = None
     if shares_ents:
@@ -332,22 +379,58 @@ def main():
     if vals.get("pretax") and vals.get("tax") is not None:
         draft["tax_rate"] = vals["tax"] / vals["pretax"]
     if vals.get("interest") is not None:
-        draft["ttm_interest"] = vals["interest"] / m
-    # Never emit total_debt 0.0 for missing tags: omit it when neither
-    # half was found, and flag the missing half when only one was.
-    have_cur  = vals.get("debt_current") is not None
-    have_non  = vals.get("debt_noncurrent") is not None
+        if interest_tag == "InterestIncomeExpenseNonoperatingNet":
+            if vals["interest"] < 0:
+                draft["ttm_interest"] = abs(vals["interest"]) / m
+                report["interest"]["warning"] = (
+                    "NET interest tag (negative = net expense; flipped to "
+                    "positive magnitude for draft) - understates gross cost "
+                    "of debt; flag in your report"
+                )
+            else:
+                report["interest"]["warning"] = (
+                    "NET interest tag is non-negative (net interest income) - "
+                    "ttm_interest omitted from draft; supply gross interest "
+                    "expense or cod_market manually"
+                )
+        else:
+            draft["ttm_interest"] = vals["interest"] / m
+    # Never emit total_debt 0.0 for missing tags, and never silently sum
+    # current and noncurrent debt from different balance-sheet dates.
+    have_cur = vals.get("debt_current") is not None
+    have_non = vals.get("debt_noncurrent") is not None
+    dc_end   = bs_ends.get("debt_current")
+    dn_end   = bs_ends.get("debt_noncurrent")
+    dc_stale = bool(bs_ref_end and dc_end and dc_end != bs_ref_end)
+    dn_stale = bool(bs_ref_end and dn_end and dn_end != bs_ref_end)
     if have_cur and have_non:
-        draft["total_debt"] = (vals["debt_current"]
-                               + vals["debt_noncurrent"]) / m
+        if dc_stale or dn_stale or (dc_end and dn_end and dc_end != dn_end):
+            report["total_debt"] = (
+                f"WARNING: debt period mismatch (debt_current={dc_end}, "
+                f"debt_noncurrent={dn_end}, balance_sheet={bs_ref_end}) — "
+                f"total_debt omitted from draft; pull from 10-Q balance sheet "
+                f"/ R-file"
+            )
+        else:
+            draft["total_debt"] = (vals["debt_current"]
+                                   + vals["debt_noncurrent"]) / m
     elif have_cur or have_non:
-        draft["total_debt"] = (vals["debt_current"] if have_cur
-                               else vals["debt_noncurrent"]) / m
-        report["total_debt"] = (
-            "WARNING: only "
-            + ("current" if have_cur else "noncurrent")
-            + " debt found — total_debt in the draft excludes the missing "
-              "half; supply it manually")
+        if (have_cur and dc_stale) or (have_non and dn_stale):
+            report["total_debt"] = (
+                f"WARNING: only {'current' if have_cur else 'noncurrent'} "
+                f"debt found and its period_end "
+                f"({dc_end if have_cur else dn_end}) != balance_sheet "
+                f"({bs_ref_end}) — total_debt omitted from draft; supply "
+                f"manually"
+            )
+        else:
+            draft["total_debt"] = (vals["debt_current"] if have_cur
+                                   else vals["debt_noncurrent"]) / m
+            report["total_debt"] = (
+                "WARNING: only "
+                + ("current" if have_cur else "noncurrent")
+                + " debt found — total_debt in the draft excludes the missing "
+                  "half; supply it manually")
     else:
         report["total_debt"] = ("TAG NOT FOUND - total_debt omitted from "
                                 "draft; supply manually, do not assume 0")
@@ -356,8 +439,14 @@ def main():
     if vals.get("shares"):
         draft["shares_m"] = vals["shares"] / m
     if vals.get("assets_current") and vals.get("liabilities_current"):
-        nwc = (vals["assets_current"] - (vals.get("cash") or 0)
-               - vals["liabilities_current"])
+        dc_for_nwc = vals.get("debt_current") if not dc_stale else None
+        if dc_for_nwc is None:
+            report["nwc_pct"] = (
+                "WARNING: current debt missing or stale — nwc_pct computed "
+                "assuming short-term debt = 0; verify against balance sheet"
+            )
+        nwc = ((vals["assets_current"] - (vals.get("cash") or 0))
+               - (vals["liabilities_current"] - (dc_for_nwc or 0)))
         if vals.get("revenue"):
             draft["nwc_pct"] = nwc / vals["revenue"]
 

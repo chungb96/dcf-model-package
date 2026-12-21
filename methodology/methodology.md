@@ -241,7 +241,10 @@ demonstrated or what the model's own base path delivers:
   solution below the lower bound — price under the −10%/yr floor (standard)
   or the zero-growth value (hypergrowth) — is **pass-below-floor**: it
   passes the growth-expectation screen but is a distress/deep-value check,
-  not a clean pass. The script reports the bound either way.
+  not a clean pass. When `pass-below-floor` coincides with WACC clamped at
+  the 6% floor, flag it as a **WACC-floor artifact** rather than a clean
+  deep-value pass and cross-check at an unclamped or stress WACC. The script
+  reports the bound either way.
 
 **Distorted-anchor rule.** When the historical FCFF anchor is an artifact
 rather than a delivery record — a capex-depressed base year (TSM's FY2023),

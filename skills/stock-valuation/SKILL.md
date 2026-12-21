@@ -54,6 +54,8 @@
 
 - For the hypergrowth model, supply `nopat_terminal` and `ronic` together to use the key value driver terminal value; otherwise it keeps the Gordon form and reports the implied RONIC when `nopat_terminal` is given.
 
+- For spectrum-intensive telecoms, explicitly flag periodic spectrum license purchases excluded from PP&E capex (and test a spectrum-inclusive `capex_pct` in the bear case, since `D&A > capex` can otherwise produce negative terminal net investment), and check the Fair Value of Debt footnote when long-dated fixed-rate debt trades materially below book value.
+
 ### When the standard model breaks on a hypergrowth name
 
 - Switch to `scripts/dcf_hypergrowth.py` when the standard model structurally underprices a name, such as sustained free cash flow growth far above its year one cap, a high beta pushed into the WACC ceiling, or a reverse DCF with no solution.

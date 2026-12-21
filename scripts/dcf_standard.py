@@ -174,6 +174,12 @@ def run(inp):
             else:
                 notes.append("cod_market given but debt <10% of EV proxy — "
                              "house interest/average-debt proxy retained")
+    if coe < cod:
+        notes.append(
+            f"WARNING: cost of equity {coe:.2%} < pre-tax cost of debt "
+            f"{cod:.2%} (beta {beta:.4f} may reflect an anomalously low / "
+            f"bond-proxy regime)"
+        )
     wacc_raw   = w_e * coe + w_d * cod * (1 - tax)
     wacc_floor = float(inp.get("wacc_floor", 0.06))
     wacc       = clamp(wacc_raw, wacc_floor, 0.15)
